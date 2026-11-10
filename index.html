@@ -1047,7 +1047,7 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
   const setK = (k, v) => setContrato((c) => ({ ...c, [k]: v }));
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
-  const total = lineasExtra.reduce((s, l) => s + (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0), 0);
+    const total = lineasExtra.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
   const TOTAL_PAGINAS = 7;
   const fecha = cliente.fecha;
 
@@ -1152,11 +1152,25 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
                   <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                  <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
                   </span>
                   <button onClick={() => setLineasExtra((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarConcepto: !x.ocultarConcepto } : x)))}
+                    style={{ ...btn("#fff", l.ocultarConcepto ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}
+                  </button>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarImporte: !x.ocultarImporte } : x)))}
+                    style={{ ...btn("#fff", l.ocultarImporte ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}
                   </button>
                 </div>
               </div>
@@ -1298,14 +1312,14 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
                             <tbody>
                 {lineasExtra.map((l, i) => (
                   <tr key={l.id} style={i === 0 ? { borderTop: `1px solid ${NAVY}` } : undefined}>
-  <td style={{ padding: "8px 0" }}>{l.concepto || "Nuevo concepto"}</td>
-  <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{Number(l.cantidad) || 0} x {eur(Number(l.precioMes) || 0)}</td>
-  <td style={{ textAlign: "right" }}>{eur(Number(l.cantidad) * Number(l.precioMes) || 0)}</td>
-</tr>
+                    <td style={{ padding: "8px 0" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                    <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
+                    <td style={{ textAlign: "right" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                  </tr>
                 ))}
                {mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
-                    <td style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
+                    <td colSpan={2} style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
                   </tr>
                 )}
@@ -1532,7 +1546,7 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
   const setK = (k, v) => setContrato((c) => ({ ...c, [k]: v }));
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
-  const sumaLineas = (arr) => arr.reduce((s, l) => s + (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0), 0);
+    const sumaLineas = (arr) => arr.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
   const total = sumaLineas(lineasExtra) + sumaLineas(lineasDesglose);
   const TOTAL_PAGINAS = 8;
   const fecha = cliente.fecha;
@@ -1636,11 +1650,25 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
                   <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                  <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
                   </span>
                   <button onClick={() => setLineasExtra((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarConcepto: !x.ocultarConcepto } : x)))}
+                    style={{ ...btn("#fff", l.ocultarConcepto ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}
+                  </button>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarImporte: !x.ocultarImporte } : x)))}
+                    style={{ ...btn("#fff", l.ocultarImporte ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}
                   </button>
                 </div>
               </div>
@@ -1660,11 +1688,25 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
                   <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                  <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
                   </span>
                   <button onClick={() => setLineasDesglose((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    onClick={() => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarConcepto: !x.ocultarConcepto } : x)))}
+                    style={{ ...btn("#fff", l.ocultarConcepto ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}
+                  </button>
+                  <button
+                    onClick={() => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarImporte: !x.ocultarImporte } : x)))}
+                    style={{ ...btn("#fff", l.ocultarImporte ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}
                   </button>
                 </div>
               </div>
@@ -1847,14 +1889,14 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
               <tbody>
                 {lineasExtra.map((l, i) => (
                   <tr key={l.id} style={i === 0 ? { borderTop: `1px solid ${NAVY}` } : undefined}>
-  <td style={{ padding: "8px 0" }}>{l.concepto || "Nuevo concepto"}</td>
-  <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{Number(l.cantidad) || 0} x {eur(Number(l.precioMes) || 0)}</td>
-  <td style={{ textAlign: "right" }}>{eur(Number(l.cantidad) * Number(l.precioMes) || 0)}</td>
-</tr>
+                      <td style={{ padding: "8px 0" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                    <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
+                    <td style={{ textAlign: "right" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                  </tr>
                 ))}
                 {mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
-                    <td style={{ padding: "10px 0", fontWeight: 700 }}>Total</td>
+                    <td colSpan={2} style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
                   </tr>
                 )}
@@ -1866,10 +1908,10 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
               <tbody>
                 {lineasDesglose.map((l, i) => (
                   <tr key={l.id} style={{ backgroundColor: "#F1F4F8", ...(i === 0 ? { borderTop: `1px solid ${NAVY}` } : {}) }}>
-  <td style={{ padding: "6px 6px" }}>{l.concepto || "Nuevo concepto"}</td>
-  <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555" }}>{Number(l.cantidad) || 0} x {eur(Number(l.precioMes) || 0)}</td>
-  <td style={{ textAlign: "right", padding: "6px 6px" }}>{eur(Number(l.cantidad) * Number(l.precioMes) || 0)}</td>
-</tr>
+                    <td style={{ padding: "6px 6px" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                    <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
+                    <td style={{ textAlign: "right", padding: "6px 6px" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                  </tr>
                 ))}
                 <tr style={{ backgroundColor: "#F1F4F8" }}>
                   <td colSpan={2} style={{ padding: "6px 6px" }}>Servicio Gestión Compartida Notificaciones Telemáticas con Seguridad Social</td>
@@ -2086,7 +2128,7 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
   const setK = (k, v) => setContrato((c) => ({ ...c, [k]: v }));
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
-  const total = lineasExtra.reduce((s, l) => s + (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0), 0);
+    const total = lineasExtra.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
   const TOTAL_PAGINAS = 9;
   const fecha = cliente.fecha;
 
@@ -2189,11 +2231,25 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
                   <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                  <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
                   </span>
                   <button onClick={() => setLineasExtra((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarConcepto: !x.ocultarConcepto } : x)))}
+                    style={{ ...btn("#fff", l.ocultarConcepto ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}
+                  </button>
+                  <button
+                    onClick={() => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, ocultarImporte: !x.ocultarImporte } : x)))}
+                    style={{ ...btn("#fff", l.ocultarImporte ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" }}
+                  >
+                    {l.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}
                   </button>
                 </div>
               </div>
@@ -2327,14 +2383,14 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
               <tbody>
                 {lineasExtra.map((l, i) => (
                   <tr key={l.id} style={{ backgroundColor: "#F1F4F8", ...(i === 0 ? { borderTop: `1px solid ${NAVY}` } : {}) }}>
-  <td style={{ padding: "6px 6px" }}>{l.concepto || "Nuevo concepto"}</td>
-  <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555" }}>{Number(l.cantidad) || 0} x {eur(Number(l.precioMes) || 0)}</td>
-  <td style={{ textAlign: "right", padding: "6px 6px" }}>{eur(Number(l.cantidad) * Number(l.precioMes) || 0)}</td>
-</tr>
+                    <td style={{ padding: "6px 6px" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                    <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
+                    <td style={{ textAlign: "right", padding: "6px 6px" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                  </tr>
                 ))}
                 {mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
-                    <td style={{ padding: "8px 6px", fontWeight: 700 }}>TOTAL</td>
+                    <td colSpan={2} style={{ padding: "8px 6px", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", padding: "8px 6px", fontWeight: 700 }}>{eur(total)}</td>
                   </tr>
                 )}
@@ -5607,11 +5663,14 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroModelo, setFiltroModelo] = useState("");
 
+    const [oficinasReales, setOficinasReales] = useState([]);
+
   useEffect(() => {
     consultarPresupuestosN8N(sesion?.token).then((datos) => {
       setRegistros(Array.isArray(datos) ? datos : []);
       setCargando(false);
     });
+    misOficinasN8N(sesion?.token).then((o) => setOficinasReales(Array.isArray(o) ? o : []));
   }, []);
 
   function eliminar(id) {
@@ -5619,11 +5678,7 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   }
 
 const oficinasDisponibles = [
-  ...new Set(
-    registros
-      .map((r) => r.oficina)
-      .filter(Boolean)
-  ),
+  ...new Set(oficinasReales.map((o) => o.nombre).filter(Boolean)),
 ].sort();
 
 const modelosDisponibles = MODELOS
