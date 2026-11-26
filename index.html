@@ -889,6 +889,52 @@ function Pagina({ children, conBarra = true, fecha, numero, total }) {
   );
 }
 
+const PrestCtx = React.createContext(null);
+
+function PrestProvider({ children }) {
+  const [ocultas, setOcultas] = useState([]);
+  const [, setV] = useState(0);
+  const registroRef = React.useRef([]);
+  const vistos = React.useRef(0);
+  const registrar = React.useCallback((t) => {
+    if (!registroRef.current.includes(t)) registroRef.current.push(t);
+  }, []);
+  useEffect(() => {
+    if (registroRef.current.length !== vistos.current) {
+      vistos.current = registroRef.current.length;
+      setV((v) => v + 1);
+    }
+  });
+  return <PrestCtx.Provider value={{ ocultas, setOcultas, registro: registroRef.current, registrar }}>{children}</PrestCtx.Provider>;
+}
+
+function usePrest() {
+  return React.useContext(PrestCtx);
+}
+
+function textoLi(children) {
+  const partes = [];
+  React.Children.forEach(children, (c) => {
+    if (typeof c === "string" || typeof c === "number") partes.push(String(c));
+  });
+  return partes.join(" ").replace(/\s+/g, " ").trim();
+}
+
+const PREST_FIJOS = [
+  "La cuota mensual del precio por nómina",
+  "En el caso de tener contratado el servicio NOTESS",
+  "Honorarios no incluido IVA",
+];
+
+function Li({ children }) {
+  const ctx = React.useContext(PrestCtx);
+  const clave = textoLi(children);
+  const fijo = PREST_FIJOS.some((f) => clave.startsWith(f));
+  if (ctx && clave && !fijo) ctx.registrar(clave);
+  if (ctx && clave && !fijo && ctx.ocultas.includes(clave)) return null;
+  return <li>{children}</li>;
+}
+
 function Dato({ value, placeholder }) {
   const vacio = !value;
   return <span style={{ color: vacio ? "#B7C1D1" : NAVY, fontStyle: vacio ? "italic" : "normal" }}>{vacio ? placeholder : value}</span>;
@@ -1010,7 +1056,11 @@ function PaginaZm({ children, numero }) {
 
 // ---------- Plantilla: Autónomo fiscal sin trabajadores ----------
 
-function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
+function PlantillaFiscalSimple(props) {
+  return <PrestProvider><PlantillaFiscalSimpleInner {...props} /></PrestProvider>;
+}
+
+function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
   const [cliente, setCliente] = useState({ nombre: "", dni: "", direccion: "", cp: "", poblacion: "", email: "", telefono: "", oficina: "", fecha: todayDMY() });
   const [oficinasDisponibles, setOficinasDisponibles] = useState([]);
 
@@ -1029,6 +1079,7 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
     if (d.serviciosExtra) setServiciosExtra(d.serviciosExtra);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
+    if (d.prestOcultas) setOcultas(d.prestOcultas);
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -1040,6 +1091,7 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
     { id: uid(), concepto: "Cuota de alta", cantidad: 1, precioMes: 0 },
   ]);
   const [mostrarTotal, setMostrarTotal] = useState(true);
+  const { ocultas, setOcultas, registro } = usePrest();
   const [nombreFirmante, setNombreFirmante] = useState("");
   const [deudor, setDeudor] = useState({ nombre: "", direccion: "", cp: "", pais: "ESPAÑA", swift: "", iban: "", tipoPago: "recurrente" });
 
@@ -1063,7 +1115,7 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
           <button
             onClick={async () => {
               const resumen = { modelo: label, modeloId, nombre: cliente.nombre || "Cliente sin nombre", empresa: contrato.representacion, cif: contrato.cif, total, oficina: cliente.oficina, creadoPor: sesion?.nombre_usuario, token: sesion?.token, email: cliente.email, telefono: cliente.telefono };
-                            const datosCompletos = { cliente, contrato, lineasExtra, serviciosExtra, mostrarTotal, nombreFirmante, deudor };
+                            const datosCompletos = { cliente, contrato, lineasExtra, serviciosExtra, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor };
               guardarRegistro(resumen);
               const ok = await enviarPresupuestoAN8N({ ...resumen, datosCompletos });
               if (ok) {
@@ -1197,6 +1249,22 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
           </div>
 
           <div style={cardStyle}>
+            <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
+            {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
+            {registro.map((t) => {
+              const oculto = ocultas.includes(t);
+              return (
+                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
+                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
+                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
+                    {oculto ? "Restaurar" : "Quitar"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={cardStyle}>
             <div style={sectionTitleStyle}>Servicios adicionales (pág. 2)</div>
             {serviciosExtra.map((s) => (
               <div key={s.id} style={{ marginBottom: 10 }}>
@@ -1273,27 +1341,27 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
             </p>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Prestaciones:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18 }}>
-              <li>Supervisión de los procesos y trámites fiscales de la empresa.</li>
-              <li>Estudio de las consecuencias para la empresa de cambios en la normativa fiscal vigente e información sobre las novedades tributarias.</li>
-              <li>Vigilancia en el cumplimiento de las obligaciones fiscales en tiempo y forma.</li>
-              <li>Elaboración y presentación de las siguientes declaraciones tributarias, según proceda:
+              <Li>Supervisión de los procesos y trámites fiscales de la empresa.</Li>
+              <Li>Estudio de las consecuencias para la empresa de cambios en la normativa fiscal vigente e información sobre las novedades tributarias.</Li>
+              <Li>Vigilancia en el cumplimiento de las obligaciones fiscales en tiempo y forma.</Li>
+              <Li>Elaboración y presentación de las siguientes declaraciones tributarias, según proceda:
                 <ul style={{ paddingLeft: 18 }}>
-                  <li>Impuesto sobre el Valor Añadido (trimestral y resumen anual).</li>
-                  <li>Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual).</li>
-                  <li>Declaraciones recapitulativas de Operaciones Intracomunitarias.</li>
-                  <li>Declaración anual de Operaciones con Terceros.</li>
-                  <li>Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.</li>
-                  <li>Preparación y presentación de dicho Impuesto en el formato oficial.</li>
+                  <Li>Impuesto sobre el Valor Añadido (trimestral y resumen anual).</Li>
+                  <Li>Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual).</Li>
+                  <Li>Declaraciones recapitulativas de Operaciones Intracomunitarias.</Li>
+                  <Li>Declaración anual de Operaciones con Terceros.</Li>
+                  <Li>Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.</Li>
+                  <Li>Preparación y presentación de dicho Impuesto en el formato oficial.</Li>
                 </ul>
-              </li>
-              <li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</li>
-              <li>Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad.</li>
-              <li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</li>
-              <li>Gestión y tramitación de aplazamientos tributarios hasta 50.000 €.</li>
-              <li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</li>
-              <li>Asesoramiento frente a inspecciones fiscales.</li>
-              <li>Consultas fiscales.</li>
-              <li>Verificación del cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</li>
+              </Li>
+              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</Li>
+              <Li>Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad.</Li>
+              <Li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</Li>
+              <Li>Gestión y tramitación de aplazamientos tributarios hasta 50.000 €.</Li>
+              <Li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</Li>
+              <Li>Asesoramiento frente a inspecciones fiscales.</Li>
+              <Li>Consultas fiscales.</Li>
+              <Li>Verificación del cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</Li>
             </ul>
             {serviciosExtra.filter((s) => s.texto.trim()).map((s) => (
               <div key={s.id} style={{ border: `1px solid ${HAIR}`, borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -1338,9 +1406,9 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
             <div style={{ marginTop: "auto", fontSize: 9.5, color: "#555", lineHeight: 1.5 }}>
               <b style={{ fontSize: 10 }}>NOTAS GENERALES:</b>
               <ul style={{ paddingLeft: 16, marginTop: 4 }}>
-                <li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</li>
-                <li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado a comunicaciones de Tesorería General de la Seg. Social y Administración tributaria, sin tener Ce Consulting Empresarial posibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones con otras administraciones suscritas al DEHU.</li>
-                <li>Honorarios no incluido IVA.</li>
+                <Li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</Li>
+                <Li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado a comunicaciones de Tesorería General de la Seg. Social y Administración tributaria, sin tener Ce Consulting Empresarial posibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones con otras administraciones suscritas al DEHU.</Li>
+                <Li>Honorarios no incluido IVA.</Li>
               </ul>
               <div style={{ marginTop: 6 }}>En Almendralejo, a {fecha}</div>
             </div>
@@ -1502,7 +1570,11 @@ function PlantillaFiscalSimple({ label, modeloId, datosRecuperados, limpiarRecup
 
 // ---------- Plantilla: Autónomo/Sociedad Fiscal y Laboral (9 páginas) ----------
 
-function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
+function PlantillaFiscalYLaboral(props) {
+  return <PrestProvider><PlantillaFiscalYLaboralInner {...props} /></PrestProvider>;
+}
+
+function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
   const [cliente, setCliente] = useState({ nombre: "", dni: "", direccion: "", cp: "", poblacion: "", email: "", telefono: "", oficina: "", fecha: todayDMY() });
   const [oficinasDisponibles, setOficinasDisponibles] = useState([]);
 
@@ -1524,6 +1596,7 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
     { id: uid(), concepto: "Precio por Nómina", cantidad: 1, precioMes: 0 },
   ]);
   const [mostrarTotal, setMostrarTotal] = useState(true);
+  const { ocultas, setOcultas, registro } = usePrest();
   const [nombreFirmante, setNombreFirmante] = useState("");
   const [deudor, setDeudor] = useState({ nombre: "", direccion: "", cp: "", iban: "", swift: "", tipoPago: "recurrente" });
 
@@ -1537,6 +1610,7 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.lineasDesglose) setLineasDesglose(d.lineasDesglose);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
+    if (d.prestOcultas) setOcultas(d.prestOcultas);
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -1562,7 +1636,7 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
           <button
             onClick={async () => {
               const resumen = { modelo: label, modeloId, nombre: cliente.nombre || "Cliente sin nombre", empresa: contrato.representacion, cif: contrato.cif, total, oficina: cliente.oficina, creadoPor: sesion?.nombre_usuario, token: sesion?.token, email: cliente.email, telefono: cliente.telefono };
-                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, nombreFirmante, deudor };
+                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor };
               guardarRegistro(resumen);
               const ok = await enviarPresupuestoAN8N({ ...resumen, datosCompletos });
               if (ok) {
@@ -1733,7 +1807,23 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
           </div>
 
           <div style={cardStyle}>
-            <div style={sectionTitleStyle}>Servicios adicionales (pág. 2 y 3)</div>
+            <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
+            {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
+            {registro.map((t) => {
+              const oculto = ocultas.includes(t);
+              return (
+                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
+                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
+                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
+                    {oculto ? "Restaurar" : "Quitar"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={cardStyle}>
+          <div style={sectionTitleStyle}>Servicios adicionales (pág. 2 y 3)</div>
             <div style={{ fontSize: 11, fontWeight: 700, color: STEEL, marginBottom: 6 }}>Añadir a Servicio Laboral (pág. 2)</div>
             {servExtra2.map((s) => (
               <div key={s.id} style={{ marginBottom: 10 }}>
@@ -1815,21 +1905,21 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
             </p>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicios laborales relativos a la gestión de la compañía:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18, marginBottom: 10 }}>
-              <li>Supervisión de los trámites laborales y de seguridad social de la empresa.</li>
-              <li>Estudio de las consecuencias para la empresa de los cambios en la normativa laboral y de seguridad social.</li>
-              <li>Vigilancia del cumplimiento por la empresa de las obligaciones laborales y de seguridad social en plazo y forma.</li>
-              <li>Confección de boletines de cotización y liquidación de Seguros Sociales.</li>
-              <li>Confección del modelo mensual/trimestral de retención de trabajadores y profesionales (modelo 111) y resumen anual (modelo 190).</li>
-              <li>Confección del modelo mensual/trimestral de retenciones a no residentes (modelo 216 y 296).</li>
+              <Li>Supervisión de los trámites laborales y de seguridad social de la empresa.</Li>
+              <Li>Estudio de las consecuencias para la empresa de los cambios en la normativa laboral y de seguridad social.</Li>
+              <Li>Vigilancia del cumplimiento por la empresa de las obligaciones laborales y de seguridad social en plazo y forma.</Li>
+              <Li>Confección de boletines de cotización y liquidación de Seguros Sociales.</Li>
+              <Li>Confección del modelo mensual/trimestral de retención de trabajadores y profesionales (modelo 111) y resumen anual (modelo 190).</Li>
+              <Li>Confección del modelo mensual/trimestral de retenciones a no residentes (modelo 216 y 296).</Li>
             </ul>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicios laborales relativos a la gestión administrativa de personal:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18 }}>
-              <li>Elaboración y renovación de Contratos de Trabajo: información sobre la idoneidad del contrato a realizar y posibilidad de realizar contratos subvencionados/bonificados.</li>
-              <li>Tramitación de contratos, incapacidades temporales, accidentes de trabajo, etc, ante los organismos oficiales (SEPE, INSS, S. SOCIAL).</li>
-              <li>Gestión de altas y/o bajas de trabajadores, ya sean transitorias (enfermedad, maternidad) o definitivas.</li>
-              <li>Elaboración de recibos de salario y finiquitos extintivos de la relación laboral.</li>
-              <li>Requerimientos y gestiones ante la Seguridad Social, de aquellas contingencias que tengan lugar durante la prestación de servicios (no incluidos embargos).</li>
-              <li>Elaboración de anexos al contrato de trabajo.</li>
+              <Li>Elaboración y renovación de Contratos de Trabajo: información sobre la idoneidad del contrato a realizar y posibilidad de realizar contratos subvencionados/bonificados.</Li>
+              <Li>Tramitación de contratos, incapacidades temporales, accidentes de trabajo, etc, ante los organismos oficiales (SEPE, INSS, S. SOCIAL).</Li>
+              <Li>Gestión de altas y/o bajas de trabajadores, ya sean transitorias (enfermedad, maternidad) o definitivas.</Li>
+              <Li>Elaboración de recibos de salario y finiquitos extintivos de la relación laboral.</Li>
+              <Li>Requerimientos y gestiones ante la Seguridad Social, de aquellas contingencias que tengan lugar durante la prestación de servicios (no incluidos embargos).</Li>
+              <Li>Elaboración de anexos al contrato de trabajo.</Li>
             </ul>
             {servExtra2.filter((s) => s.texto.trim()).map((s) => (
               <div key={s.id} style={{ border: `1px solid ${HAIR}`, borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -1846,31 +1936,31 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
             </p>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Prestaciones:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18, marginBottom: 12 }}>
-              <li>Supervisión de los procesos y trámites fiscales de la empresa.</li>
-              <li>Estudio de las consecuencias para la empresa de cambios en la normativa fiscal vigente e información sobre las novedades tributarias.</li>
-              <li>Vigilancia en el cumplimiento de las obligaciones fiscales en tiempo y forma.</li>
-              <li>Elaboración y presentación de las declaraciones tributarias (Impuesto sobre el Valor Añadido (trimestral y resumen anual), Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual), Delcaraciones recapitulativas de Operaciones Intracomunitarias, Declaración Anual de Operaciones con terceros, Elaboración del cáclculo del Impuesto sobre Sociedades y pagos fraccionados, Preparación y presentación de dicho impuesto en formato oficial).</li>
-              <li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</li>
-              <li>Reunión anual para la planificación del cierre definitivo contable y discal de la sociedad.</li>
-              <li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</li>
-              <li>Gestión y tramitación de aplazamientos tributarios hasta 50.000€.</li>
-              <li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</li>
-              <li>Asesoramiento frente a inspecciones fiscales y consultas fiscales.</li>
-              <li>Consultas fiscales</li>
-              <li>Verificación de cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</li>
+              <Li>Supervisión de los procesos y trámites fiscales de la empresa.</Li>
+              <Li>Estudio de las consecuencias para la empresa de cambios en la normativa fiscal vigente e información sobre las novedades tributarias.</Li>
+              <Li>Vigilancia en el cumplimiento de las obligaciones fiscales en tiempo y forma.</Li>
+              <Li>Elaboración y presentación de las declaraciones tributarias (Impuesto sobre el Valor Añadido (trimestral y resumen anual), Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual), Delcaraciones recapitulativas de Operaciones Intracomunitarias, Declaración Anual de Operaciones con terceros, Elaboración del cáclculo del Impuesto sobre Sociedades y pagos fraccionados, Preparación y presentación de dicho impuesto en formato oficial).</Li>
+              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</Li>
+              <Li>Reunión anual para la planificación del cierre definitivo contable y discal de la sociedad.</Li>
+              <Li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</Li>
+              <Li>Gestión y tramitación de aplazamientos tributarios hasta 50.000€.</Li>
+              <Li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</Li>
+              <Li>Asesoramiento frente a inspecciones fiscales y consultas fiscales.</Li>
+              <Li>Consultas fiscales</Li>
+              <Li>Verificación de cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</Li>
             </ul>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicio Contable</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18 }}>
-              <li>Análisis de la documentación recibida y realización de los correspondientes asientos contables procediendo a su grabación.</li>
-              <li>Diseño de un plan contable adaptado a la actividad de su empresa.</li>
-              <li>Obtención y emisión trimestral de los Estados Financieros (Balances de Situación, Sumas y Saldos, Cuenta de Pérdidas y Ganancias y Análisis e informe de Ingresos y Gastos) de manera trimestral.</li>
-              <li>Diseño,control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones.</li>
-              <li>Ajuste, si procede, de la contabilidad al "criterio de caja" en materia de IVA.</li>
-              <li>Ajuste de la contabilidad a los criterios y normativa fiscal.</li>
-              <li>Revisión de las conciliaciones bancarias.</li>
-              <li>Emisión de Informe Contable anual previo al cierre definitivo del ejercicio.</li>
-              <li>Obtención de los informes contables de cada ejercicio para proceder a su legalización en el Registro Mercantil.</li>
-              <li>Obtención de los estados financieros y de las Cuentas Anuales para su depósito en el Registro Mercantil.</li>
+              <Li>Análisis de la documentación recibida y realización de los correspondientes asientos contables procediendo a su grabación.</Li>
+              <Li>Diseño de un plan contable adaptado a la actividad de su empresa.</Li>
+              <Li>Obtención y emisión trimestral de los Estados Financieros (Balances de Situación, Sumas y Saldos, Cuenta de Pérdidas y Ganancias y Análisis e informe de Ingresos y Gastos) de manera trimestral.</Li>
+              <Li>Diseño,control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones.</Li>
+              <Li>Ajuste, si procede, de la contabilidad al "criterio de caja" en materia de IVA.</Li>
+              <Li>Ajuste de la contabilidad a los criterios y normativa fiscal.</Li>
+              <Li>Revisión de las conciliaciones bancarias.</Li>
+              <Li>Emisión de Informe Contable anual previo al cierre definitivo del ejercicio.</Li>
+              <Li>Obtención de los informes contables de cada ejercicio para proceder a su legalización en el Registro Mercantil.</Li>
+              <Li>Obtención de los estados financieros y de las Cuentas Anuales para su depósito en el Registro Mercantil.</Li>
             </ul>
             {servExtra3.filter((s) => s.texto.trim()).map((s) => (
               <div key={s.id} style={{ border: `1px solid ${HAIR}`, borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -1932,9 +2022,9 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
             <div style={{ marginTop: "auto", fontSize: 9.5, color: "#555", lineHeight: 1.5 }}>
               <b style={{ fontSize: 10 }}>NOTAS GENERALES:</b>
               <ul style={{ paddingLeft: 16, marginTop: 4 }}>
-                <li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</li>
-                <li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado a comunicaciones de Tesorería General de la Seg. Social y Administración Tributaria, sin tener CE Consulting Empresarial posibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones con otras administraciones suscritas al DEHU.</li>
-                <li>Honorarios no incluido IVA.</li>
+                <Li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</Li>
+                <Li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado a comunicaciones de Tesorería General de la Seg. Social y Administración Tributaria, sin tener CE Consulting Empresarial posibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones con otras administraciones suscritas al DEHU.</Li>
+                <Li>Honorarios no incluido IVA.</Li>
               </ul>
               <div style={{ marginTop: 6 }}>En Almendralejo, a {fecha}</div>
             </div>
@@ -2091,7 +2181,11 @@ function PlantillaFiscalYLaboral({ label, modeloId, datosRecuperados, limpiarRec
 
 // ---------- Plantilla: Sociedad Laboral (8 páginas, solo servicio laboral) ----------
 
-function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
+function PlantillaSociedadLaboral(props) {
+  return <PrestProvider><PlantillaSociedadLaboralInner {...props} /></PrestProvider>;
+}
+
+function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
   const [cliente, setCliente] = useState({ nombre: "", dni: "", direccion: "", cp: "", poblacion: "", email: "", telefono: "", oficina: "", fecha: todayDMY() });
   const [oficinasDisponibles, setOficinasDisponibles] = useState([]);
 
@@ -2108,6 +2202,7 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
     { id: uid(), concepto: "Precio por Nómina", cantidad: 1, precioMes: 0 },
   ]);
   const [mostrarTotal, setMostrarTotal] = useState(true);
+  const { ocultas, setOcultas, registro } = usePrest();
   const [nombreFirmante, setNombreFirmante] = useState("");
   const [deudor, setDeudor] = useState({ nombre: "", direccion: "", cp: "", iban: "", swift: "", tipoPago: "recurrente" });
 
@@ -2119,6 +2214,7 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
     if (d.servExtra) setServExtra(d.servExtra);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
+    if (d.prestOcultas) setOcultas(d.prestOcultas);
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -2143,7 +2239,7 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
           <button
             onClick={async () => {
               const resumen = { modelo: label, modeloId, nombre: cliente.nombre || "Cliente sin nombre", empresa: contrato.representacion, cif: contrato.cif, total, oficina: cliente.oficina, creadoPor: sesion?.nombre_usuario, token: sesion?.token, email: cliente.email, telefono: cliente.telefono };
-                            const datosCompletos = { cliente, contrato, servExtra, lineasExtra, mostrarTotal, nombreFirmante, deudor };
+                            const datosCompletos = { cliente, contrato, servExtra, lineasExtra, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor };
               guardarRegistro(resumen);
               const ok = await enviarPresupuestoAN8N({ ...resumen, datosCompletos });
               if (ok) {
@@ -2275,6 +2371,22 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
           </div>
 
           <div style={cardStyle}>
+            <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
+            {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
+            {registro.map((t) => {
+              const oculto = ocultas.includes(t);
+              return (
+                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
+                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
+                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
+                    {oculto ? "Restaurar" : "Quitar"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={cardStyle}>
             <div style={sectionTitleStyle}>Servicios adicionales (pág. 2)</div>
             {servExtra.map((s) => (
               <div key={s.id} style={{ marginBottom: 10 }}>
@@ -2346,21 +2458,21 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
             </p>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicios laborales relativos a la gestión de la compañía:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18, marginBottom: 10 }}>
-              <li>Supervisión de los trámites laborales y de seguridad social de la empresa.</li>
-              <li>Estudio de las consecuencias para la empresa de los cambios en la normativa laboral y de seguridad social.</li>
-              <li>Vigilancia del cumplimiento por la empresa de las obligaciones laborales y de seguridad social en plazo y forma.</li>
-              <li>Confección de boletines de cotización y liquidación de Seguros Sociales.</li>
-              <li>Confección del modelo mensual/trimestral de retención de trabajadores y profesionales (modelo 111) y resumen anual (modelo 190).</li>
-              <li>Confección del modelo mensual/trimestral de retenciones a no residentes (modelo 216 y 296).</li>
+              <Li>Supervisión de los trámites laborales y de seguridad social de la empresa.</Li>
+              <Li>Estudio de las consecuencias para la empresa de los cambios en la normativa laboral y de seguridad social.</Li>
+              <Li>Vigilancia del cumplimiento por la empresa de las obligaciones laborales y de seguridad social en plazo y forma.</Li>
+              <Li>Confección de boletines de cotización y liquidación de Seguros Sociales.</Li>
+              <Li>Confección del modelo mensual/trimestral de retención de trabajadores y profesionales (modelo 111) y resumen anual (modelo 190).</Li>
+              <Li>Confección del modelo mensual/trimestral de retenciones a no residentes (modelo 216 y 296).</Li>
             </ul>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicios laborales relativos a la gestión administrativa de personal:</div>
             <ul style={{ fontSize: 11, color: "#2B2B2B", lineHeight: 1.7, paddingLeft: 18 }}>
-              <li>Elaboración y renovación de Contratos de Trabajo: información sobre la idoneidad del contrato a realizar y posibilidad de realizar contratos subvencionados/bonificados.</li>
-              <li>Tramitación de contratos, incapacidades temporales, accidentes de trabajo, etc, ante los organismos oficiales (SEPE, INSS, S. SOCIAL).</li>
-              <li>Gestión de altas y/o bajas de trabajadores, ya sean transitorias (enfermedad, maternidad) o definitivas.</li>
-              <li>Elaboración de recibos de salario y finiquitos extintivos de la relación laboral.</li>
-              <li>Requerimientos y gestiones ante la Seguridad Social, de aquellas contingencias que tengan lugar durante la prestación de servicios (no incluidos embargos).</li>
-              <li>Elaboración de anexos al contrato de trabajo.</li>
+              <Li>Elaboración y renovación de Contratos de Trabajo: información sobre la idoneidad del contrato a realizar y posibilidad de realizar contratos subvencionados/bonificados.</Li>
+              <Li>Tramitación de contratos, incapacidades temporales, accidentes de trabajo, etc, ante los organismos oficiales (SEPE, INSS, S. SOCIAL).</Li>
+              <Li>Gestión de altas y/o bajas de trabajadores, ya sean transitorias (enfermedad, maternidad) o definitivas.</Li>
+              <Li>Elaboración de recibos de salario y finiquitos extintivos de la relación laboral.</Li>
+              <Li>Requerimientos y gestiones ante la Seguridad Social, de aquellas contingencias que tengan lugar durante la prestación de servicios (no incluidos embargos).</Li>
+              <Li>Elaboración de anexos al contrato de trabajo.</Li>
             </ul>
             {servExtra.filter((s) => s.texto.trim()).map((s) => (
               <div key={s.id} style={{ border: `1px solid ${HAIR}`, borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -2414,9 +2526,9 @@ function PlantillaSociedadLaboral({ label, modeloId, datosRecuperados, limpiarRe
             <div style={{ marginTop: "auto", fontSize: 9.5, color: "#555", lineHeight: 1.5 }}>
               <b style={{ fontSize: 10 }}>NOTAS GENERALES:</b>
               <ul style={{ paddingLeft: 16, marginTop: 4 }}>
-                <li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</li>
-                <li>Honorarios no incluido IVA.</li>
-                <li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado acomunicaciones de Tesorería General de la Seg. Social y Administracion tributaria, sin tener Ce Consulting Empresarialposibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones conotras administraciones suscritas al DEHU.</li>
+                <Li>La cuota mensual del precio por nómina se calculará en función de la cantidad de nóminas generadas y cerradas el mes anterior, o en su defecto serán estimadas.</Li>
+                <Li>Honorarios no incluido IVA.</Li>
+                <Li>En el caso de tener contratado el servicio NOTESS incluido en esta propuesta, este servicio está exclusivamente limitado acomunicaciones de Tesorería General de la Seg. Social y Administracion tributaria, sin tener Ce Consulting Empresarialposibilidad de dar seguimiento a dichas comunicaciones, ni asumir responsabilidad sobre el resto de las comunicaciones conotras administraciones suscritas al DEHU.</Li>
               </ul>
               <div style={{ marginTop: 6 }}>En Almendralejo, a {fecha}</div>
             </div>
@@ -4752,10 +4864,10 @@ function PlantillaPresupuestoAlsago({
               </p>
 
               <ul>
-                <li>Nombre curso</li>
-                <li>
+                <Li>Nombre curso</Li>
+                <Li>
                   Modalidad: número de horas
-                </li>
+                </Li>
               </ul>
 
               <div
