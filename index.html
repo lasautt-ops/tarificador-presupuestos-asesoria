@@ -142,7 +142,9 @@ async function actualizarEstadoPresupuestoN8N(token, id, estado) {
       body: JSON.stringify({ token, id, estado }),
     });
     const datos = await r.json().catch(() => null);
-    return r.ok && !datos?.error;
+        if (r.ok && !datos?.error) return true;
+    if (r.status !== 401) alert("No se ha podido cambiar el estado: " + ((datos && datos.error) || "error del servidor (" + r.status + ")"));
+    return false;
   } catch {
     return false;
   }
@@ -156,9 +158,15 @@ async function enviarPresupuestoAN8N(datos) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(datos),
     });
-    return respuesta.ok;
+        if (respuesta.ok) return true;
+    if (respuesta.status !== 401) {
+      const d = await respuesta.json().catch(() => null);
+      alert("No se ha podido guardar el presupuesto: " + ((d && d.error) || "error del servidor (" + respuesta.status + ")"));
+    }
+    return false;
   } catch (error) {
     console.error("Error de red al conectar con n8n:", error);
+    alert("No se ha podido guardar el presupuesto: no hay conexión con el servidor.");
     return false;
   }
 }
@@ -203,6 +211,19 @@ function borrarSesion() {
     window.localStorage?.removeItem(SESION_KEY);
   } catch {}
 }
+
+
+// Si cualquier webhook de n8n (salvo login) responde 401, la sesión ha caducado: avisamos a la app
+const N8N_BASE = "https://n8n-n8n.vhtza8.easypanel.host/webhook/";
+const fetchOriginal = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const resp = await fetchOriginal(...args);
+  const url = String(args[0] && args[0].url ? args[0].url : args[0]);
+  if (resp.status === 401 && url.startsWith(N8N_BASE) && !url.endsWith("/login")) {
+    window.dispatchEvent(new Event("lasautt-sesion-caducada"));
+  }
+  return resp;
+};
 
 async function misOficinasN8N(token) {
   const url = "https://n8n-n8n.vhtza8.easypanel.host/webhook/mis-oficinas";
@@ -335,7 +356,7 @@ const GRUPOS_MENU = [
   },
 ];
 
-function LoginScreen({ onLoginOk }) {
+function LoginScreen({ onLoginOk, aviso }) {
   const [usuario, setUsuario] = useState("");
   const [clave, setClave] = useState("");
   const [error, setError] = useState("");
@@ -385,6 +406,12 @@ function LoginScreen({ onLoginOk }) {
 </div>
         <div style={{ fontSize: 17, fontWeight: 700, color: NAVY, marginBottom: 4 }}>Acceso al tarificador</div>
         <div style={{ fontSize: 12.5, color: MUTE, marginBottom: 22 }}>Introduce tu usuario y contraseña</div>
+        
+        {aviso && !error && (
+          <div style={{ fontSize: 12, color: NAVY, backgroundColor: "#FFF6E0", padding: "8px 10px", borderRadius: 8, marginBottom: 14 }}>
+            {aviso}
+          </div>
+        )}
 
         <label style={{ fontSize: 11.5, fontWeight: 600, color: STEEL, marginBottom: 5, display: "block" }}>Usuario</label>
         <input
@@ -426,9 +453,20 @@ function LoginScreen({ onLoginOk }) {
 
 function AppRaiz() {
   const [sesion, setSesion] = useState(() => leerSesion());
+    const [avisoSesion, setAvisoSesion] = useState("");
+
+  useEffect(() => {
+    const alCaducar = () => {
+      borrarSesion();
+      setSesion(null);
+      setAvisoSesion("Tu sesión ha caducado. Vuelve a iniciar sesión.");
+    };
+    window.addEventListener("lasautt-sesion-caducada", alCaducar);
+    return () => window.removeEventListener("lasautt-sesion-caducada", alCaducar);
+  }, []);
 
   if (!sesion) {
-    return <LoginScreen onLoginOk={(s) => setSesion(s)} />;
+    return <LoginScreen aviso={avisoSesion} onLoginOk={(s) => { setAvisoSesion(""); setSesion(s); }} />;
   }
 
   return <SuiteLasautt sesion={sesion} onLogout={() => { borrarSesion(); setSesion(null); }} />;
