@@ -259,6 +259,21 @@ async function consultarPresupuestosN8N(token) {
   }
 }
 
+async function listarUsuariosN8N(token) {
+  try {
+    const r = await fetch("https://n8n-n8n.vhtza8.easypanel.host/webhook/listar-usuarios", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    if (!r.ok) return [];
+    const d = await r.json();
+    return Array.isArray(d) ? d.map((u) => u.nombre_usuario).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
 function formatFecha(f) {
   if (!f) return "";
   const d = new Date(f);
@@ -5687,6 +5702,8 @@ function HistorialScreen({ sesion }) {
   const [registros, setRegistros] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [filtroUsuario, setFiltroUsuario] = useState("");
+  const [usuariosTodos, setUsuariosTodos] = useState([]);
+  useEffect(() => { listarUsuariosN8N(sesion?.token).then(setUsuariosTodos); }, []);
 
   useEffect(() => {
     consultarPresupuestosN8N(sesion?.token).then((d) => {
@@ -5695,7 +5712,7 @@ function HistorialScreen({ sesion }) {
     });
   }, []);
 
-  const usuarios = [...new Set(registros.map((r) => r.creado_por).filter(Boolean))].sort();
+  const usuarios = [...new Set([...usuariosTodos, ...registros.map((r) => r.creado_por).filter(Boolean)])].sort();
   const lista = registros.filter((r) => !filtroUsuario || r.creado_por === filtroUsuario);
 
   const th = { textAlign: "left", padding: "10px 12px", fontSize: 11.5, color: STEEL, borderBottom: `1px solid ${HAIR}` };
@@ -5746,6 +5763,8 @@ function AuditoriaScreen({ sesion }) {
   const [registros, setRegistros] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [filtroUsuario, setFiltroUsuario] = useState("");
+  const [usuariosTodos, setUsuariosTodos] = useState([]);
+  useEffect(() => { listarUsuariosN8N(sesion?.token).then(setUsuariosTodos); }, []);
 
   useEffect(() => {
     fetch("https://n8n-n8n.vhtza8.easypanel.host/webhook/consultar-auditoria", {
@@ -5758,7 +5777,7 @@ function AuditoriaScreen({ sesion }) {
       .catch(() => setCargando(false));
   }, []);
 
-  const usuarios = [...new Set(registros.map((r) => r.usuario).filter(Boolean))].sort();
+  const usuarios = [...new Set([...usuariosTodos, ...registros.map((r) => r.usuario).filter(Boolean)])].sort();
   const lista = registros.filter((r) => !filtroUsuario || r.usuario === filtroUsuario);
   const th = { textAlign: "left", padding: "10px 12px", fontSize: 11.5, color: STEEL, borderBottom: `1px solid ${HAIR}` };
   const td = { padding: "10px 12px", fontSize: 12.5, color: NAVY, borderBottom: `1px solid ${HAIR}` };
