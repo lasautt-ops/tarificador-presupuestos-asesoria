@@ -2761,7 +2761,22 @@ function exportarExcel(registros) {
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, "Presupuestos");
   const fechaArchivo = todayDMY().replace(/\//g, "-");
-  XLSX.writeFile(libro, `presupuestos_${fechaArchivo}.xlsx`);
+  const nombreArchivo = `presupuestos_${fechaArchivo}.xlsx`;
+  try {
+    const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
+    const blob = new Blob([datos], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombreArchivo;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+  } catch (e) {
+    console.error("Error exportando Excel:", e);
+    alert("No se pudo exportar el Excel: " + (e && e.message ? e.message : e));
+  }
 }
 
 function PlantillaZmDatos({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
