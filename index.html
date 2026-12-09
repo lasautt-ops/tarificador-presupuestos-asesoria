@@ -577,7 +577,19 @@ function AvisoSesion({ sesion, onLogout }) {
     return <LoginScreen aviso={avisoSesion} onLoginOk={(s) => { setAvisoSesion(""); setSesion(s); }} />;
   }
 
-    const cerrarSesionApp = () => { borrarSesion(); setSesion(null); };
+    const cerrarSesionApp = () => {
+    const token = sesion && sesion.token;
+    if (token) {
+      // Borra el token en Postgres; si falla la red, la sesión caducará sola igualmente
+      fetchOriginal(N8N_BASE + "sesion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, accion: "cerrar" }),
+      }).catch(() => {});
+    }
+    borrarSesion();
+    setSesion(null);
+  };
   return (
     <>
       <SuiteLasautt sesion={sesion} onLogout={cerrarSesionApp} />
