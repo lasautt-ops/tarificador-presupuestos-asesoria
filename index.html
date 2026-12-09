@@ -193,9 +193,24 @@ async function loginN8N(usuario, clave) {
 
 const SESION_KEY = "lasautt_sesion";
 
+const SESION_INICIO_KEY = "lasautt_sesion_inicio";
+const SESION_USO_KEY = "lasautt_sesion_uso";
+const SESION_INACTIVIDAD_MS = 60 * 60 * 1000; // igual que en Postgres (sesion_activa)
+const SESION_TOPE_MS = 9 * 60 * 60 * 1000;    // igual que en el login de n8n
+const SESION_AVISO_MS = 10 * 60 * 1000;       // avisar 10 min antes (a los 50 min)
+
+function marcarActividad() {
+  try { window.localStorage?.setItem(SESION_USO_KEY, String(Date.now())); } catch {}
+}
+function leerMarca(clave) {
+  try { const v = Number(window.localStorage?.getItem(clave)); return v > 0 ? v : null; } catch { return null; }
+}
+
 function guardarSesion(sesion) {
   try {
     window.localStorage?.setItem(SESION_KEY, JSON.stringify(sesion));
+        window.localStorage?.setItem(SESION_INICIO_KEY, String(Date.now()));
+    window.localStorage?.setItem(SESION_USO_KEY, String(Date.now()));
   } catch {}
 }
 function leerSesion() {
@@ -209,6 +224,8 @@ function leerSesion() {
 function borrarSesion() {
   try {
     window.localStorage?.removeItem(SESION_KEY);
+        window.localStorage?.removeItem(SESION_INICIO_KEY);
+    window.localStorage?.removeItem(SESION_USO_KEY);
   } catch {}
 }
 
@@ -220,7 +237,9 @@ window.fetch = async (...args) => {
   const resp = await fetchOriginal(...args);
   const url = String(args[0] && args[0].url ? args[0].url : args[0]);
   if (resp.status === 401 && url.startsWith(N8N_BASE) && !url.endsWith("/login")) {
-    window.dispatchEvent(new Event("lasautt-sesion-caducada"));
+  window.dispatchEvent(new Event("lasautt-sesion-caducada"));
+  } else if (resp.ok && url.startsWith(N8N_BASE) && !url.endsWith("/login")) {
+    marcarActividad();
   }
   return resp;
 };
@@ -467,6 +486,80 @@ function LoginScreen({ onLoginOk, aviso }) {
 }
 
 function AppRaiz() {
+function AvisoSesion({ sesion, onLogout }) {
+  const [ahora, setAhora] = useState(Date.now());
+  const [renovando, setRenovando] = useState(false);
+  const [errorRenovar, setErrorRenovar] = useState("");
+  const [topeVisto, setTopeVisto] = useState(false);
+
+  useEffect(() => {
+    if (!leerMarca(SESION_USO_KEY)) marcarActividad();
+    const id = setInterval(() => setAhora(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const ultimoUso = leerMarca(SESION_USO_KEY) || ahora;
+  const inicio = leerMarca(SESION_INICIO_KEY);
+  const restaInactividad = SESION_INACTIVIDAD_MS - (ahora - ultimoUso);
+  const restaTope = inicio ? SESION_TOPE_MS - (ahora - inicio) : Infinity;
+  const porTope = restaTope < restaInactividad;
+  const resta = Math.min(restaInactividad, restaTope);
+
+  useEffect(() => {
+    if (resta <= 0) window.dispatchEvent(new Event("lasautt-sesion-caducada"));
+  }, [resta <= 0]);
+
+  if (resta > SESION_AVISO_MS || resta <= 0 || (porTope && topeVisto)) return null;
+
+  const seg = Math.max(0, Math.floor(resta / 1000));
+  const reloj = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")}`;
+
+  async function seguirConectado() {
+    setRenovando(true);
+    setErrorRenovar("");
+    try {
+      const r = await fetch(N8N_BASE + "sesion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: sesion.token }),
+      });
+      if (!r.ok && r.status !== 401) setErrorRenovar("No se pudo renovar la sesión. Inténtalo de nuevo.");
+      setAhora(Date.now());
+    } catch {
+      setErrorRenovar("No se pudo conectar con el servidor. Revisa la conexión e inténtalo de nuevo.");
+    }
+    setRenovando(false);
+  }
+
+  return (
+    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      <div role="alertdialog" aria-labelledby="aviso-sesion-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 28, width: 360, maxWidth: "calc(100vw - 32px)", boxShadow: "0 12px 32px rgba(0,37,61,0.25)", borderTop: `4px solid ${RED}` }}>
+        <div id="aviso-sesion-titulo" style={{ fontSize: 16, fontWeight: 700, color: NAVY, marginBottom: 8 }}>
+          {porTope ? "Tu sesión llega al máximo de 9 horas" : "Tu sesión va a caducar"}
+        </div>
+        <div style={{ fontSize: 13, color: STEEL, lineHeight: 1.5, marginBottom: 14 }}>
+          {porTope
+            ? "Guarda ahora lo que tengas a medias. Después tendrás que volver a iniciar sesión."
+            : "Llevas un rato sin actividad. Si tienes un presupuesto a medias, guárdalo o pulsa \"Seguir conectado\"."}
+        </div>
+        <div style={{ fontSize: 30, fontWeight: 700, color: RED, textAlign: "center", marginBottom: 16, fontVariantNumeric: "tabular-nums" }}>{reloj}</div>
+        {errorRenovar && (
+          <div style={{ fontSize: 12, color: "#C0362C", backgroundColor: "#FBEAEA", padding: "8px 10px", borderRadius: 8, marginBottom: 14 }}>{errorRenovar}</div>
+        )}
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button onClick={onLogout} style={btn("#fff", NAVY, HAIR)}>Cerrar sesión</button>
+          {porTope ? (
+            <button onClick={() => setTopeVisto(true)} style={btn(NAVY, "#fff")}>Entendido, voy a guardar</button>
+          ) : (
+            <button onClick={seguirConectado} disabled={renovando} style={btn(NAVY, "#fff")}>
+              {renovando ? "Renovando..." : "Seguir conectado"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
   const [sesion, setSesion] = useState(() => leerSesion());
     const [avisoSesion, setAvisoSesion] = useState("");
 
@@ -484,7 +577,13 @@ function AppRaiz() {
     return <LoginScreen aviso={avisoSesion} onLoginOk={(s) => { setAvisoSesion(""); setSesion(s); }} />;
   }
 
-  return <SuiteLasautt sesion={sesion} onLogout={() => { borrarSesion(); setSesion(null); }} />;
+    const cerrarSesionApp = () => { borrarSesion(); setSesion(null); };
+  return (
+    <>
+      <SuiteLasautt sesion={sesion} onLogout={cerrarSesionApp} />
+      <AvisoSesion sesion={sesion} onLogout={cerrarSesionApp} />
+    </>
+  );
 }
 
 function SuiteLasautt({ sesion, onLogout }) {
