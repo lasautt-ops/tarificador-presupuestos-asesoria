@@ -154,15 +154,43 @@ async function actualizarEstadoPresupuestoN8N(token, id, estado) {
   }
 }
 
+// Presupuesto abierto en la plantilla: { id, modeloId, recuperado }. Con id, guardar = actualizar.
+let presupuestoAbierto = null;
+function marcarPresupuestoAbierto(id, modeloId, recuperado) {
+  presupuestoAbierto = id ? { id: Number(id), modeloId, recuperado: !!recuperado } : null;
+}
+function preguntarModoGuardado() {
+  return new Promise((resolve) => {
+    window.dispatchEvent(new CustomEvent("lasautt-preguntar-guardado", { detail: resolve }));
+  });
+}
+
 async function enviarPresupuestoAN8N(datos) {
-  const webhookUrl = "https://n8n-n8n.vhtza8.easypanel.host/webhook/guardar-presupuesto";
+    const webhookUrl = "https://n8n-n8n.vhtza8.easypanel.host/webhook/guardar-presupuesto";
+  const abierto = presupuestoAbierto && presupuestoAbierto.modeloId === datos.modeloId ? presupuestoAbierto : null;
+  let id = null;
+  if (abierto) {
+    if (abierto.recuperado) {
+      const modo = await preguntarModoGuardado();
+      if (!modo) return false; // cancelado
+      if (modo === "actualizar") id = abierto.id;
+    } else {
+      id = abierto.id;
+    }
+  }
   try {
     const respuesta = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(datos),
+      body: JSON.stringify(id ? { ...datos, id } : datos),
     });
-        if (respuesta.ok) return true;
+    if (respuesta.ok) {
+      const d = await respuesta.json().catch(() => null);
+      const fila = Array.isArray(d) ? d[0] : d;
+      const idGuardado = (fila && fila.id) || id;
+      if (idGuardado) marcarPresupuestoAbierto(idGuardado, datos.modeloId, false);
+      return true;
+    }
     if (respuesta.status !== 401) {
       const d = await respuesta.json().catch(() => null);
       alert("No se ha podido guardar el presupuesto: " + ((d && d.error) || "error del servidor (" + respuesta.status + ")"));
@@ -489,6 +517,37 @@ function LoginScreen({ onLoginOk, aviso }) {
   );
 }
 
+function DialogoGuardado() {
+  const [resolver, setResolver] = useState(null);
+  useEffect(() => {
+    const abrir = (e) => setResolver(() => e.detail);
+    window.addEventListener("lasautt-preguntar-guardado", abrir);
+    return () => window.removeEventListener("lasautt-preguntar-guardado", abrir);
+  }, []);
+  if (!resolver) return null;
+  const elegir = (modo) => { resolver(modo); setResolver(null); };
+  const opcion = { width: "100%", textAlign: "left", fontFamily: "inherit", cursor: "pointer", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 3 };
+  return (
+    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9998, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="dlg-guardar-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 24, width: 400, maxWidth: "calc(100vw - 32px)", boxShadow: "0 12px 32px rgba(0,37,61,0.25)" }}>
+        <div id="dlg-guardar-titulo" style={{ fontSize: 16, fontWeight: 700, color: NAVY, marginBottom: 6 }}>Este presupuesto ya está guardado</div>
+        <div style={{ fontSize: 13, color: STEEL, lineHeight: 1.5, marginBottom: 16 }}>Lo has abierto desde la base de datos. Si lo estás usando para otro cliente, elige «Guardar como nuevo».</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <button onClick={() => elegir("actualizar")} style={{ ...opcion, border: `2px solid ${NAVY}`, backgroundColor: NAVY, color: "#fff" }}>
+            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Actualizar este presupuesto</span>
+            <span style={{ fontSize: 11.5, opacity: 0.85 }}>Guarda los cambios en este mismo presupuesto.</span>
+          </button>
+          <button onClick={() => elegir("nuevo")} style={{ ...opcion, border: `1px solid ${HAIR}`, backgroundColor: "#fff", color: NAVY }}>
+            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Guardar como nuevo</span>
+            <span style={{ fontSize: 11.5, color: MUTE }}>Crea un presupuesto nuevo y deja el original como estaba.</span>
+          </button>
+          <button onClick={() => elegir(null)} style={{ fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, color: STEEL, background: "none", border: "none", cursor: "pointer", padding: 6, alignSelf: "center" }}>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AppRaiz() {
 function AvisoSesion({ sesion, onLogout }) {
   const [ahora, setAhora] = useState(Date.now());
@@ -597,6 +656,7 @@ function AvisoSesion({ sesion, onLogout }) {
   return (
     <>
       <SuiteLasautt sesion={sesion} onLogout={cerrarSesionApp} />
+       <DialogoGuardado />
       <AvisoSesion sesion={sesion} onLogout={cerrarSesionApp} />
     </>
   );
@@ -615,10 +675,16 @@ function SuiteLasautt({ sesion, onLogout }) {
   const modelo = MODELOS.find((m) => m.id === vista);
   const [datosRecuperados, setDatosRecuperados] = useState(null);
 
-  function abrirPresupuestoGuardado(modeloId, datos) {
+    function abrirPresupuestoGuardado(modeloId, datos, id) {
+    marcarPresupuestoAbierto(id, modeloId, true);
     setDatosRecuperados(datos);
     setVista(modeloId);
   }
+
+  useEffect(() => {
+    // Al cambiar a otra pantalla, el siguiente guardado será un presupuesto nuevo
+    if (presupuestoAbierto && presupuestoAbierto.modeloId !== vista) presupuestoAbierto = null;
+  }, [vista]);
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", backgroundColor: PAPER, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
@@ -6344,7 +6410,7 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                           <span style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{eur(Number(r.total) || 0)}</span>
                           <button
-                            onClick={() => onAbrirPresupuesto(r.modelo_id, r.datos_completos)}
+                            onClick={() => onAbrirPresupuesto(r.modelo_id, r.datos_completos, r.id)}
                             style={{ ...btn("#fff", NAVY, HAIR), padding: "5px 10px", fontSize: 11.5 }}
                           >
                             Recuperar
