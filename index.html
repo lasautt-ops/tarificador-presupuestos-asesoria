@@ -2946,7 +2946,7 @@ function exportarExcel(registros) {
   const nombreArchivo = `presupuestos_${fechaArchivo}.xlsx`;
   try {
     const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
-    const blob = new Blob([datos], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const blob = new Blob([datos], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -2954,7 +2954,7 @@ function exportarExcel(registros) {
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 60000);
   } catch (e) {
     console.error("Error exportando Excel:", e);
     alert("No se pudo exportar el Excel: " + (e && e.message ? e.message : e));
