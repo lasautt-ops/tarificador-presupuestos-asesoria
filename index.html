@@ -293,13 +293,31 @@ async function misOficinasN8N(token) {
   }
 }
 
-async function consultarPresupuestosN8N(token) {
+async function eliminarPresupuestoN8N(token, id, accion, motivo) {
+  const url = "https://n8n-n8n.vhtza8.easypanel.host/webhook/eliminar-presupuesto";
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, id, accion, motivo: motivo || "" }),
+    });
+    const datos = await r.json().catch(() => null);
+    if (r.ok && !datos?.error) return true;
+    if (r.status !== 401) alert("No se ha podido " + (accion === "restaurar" ? "restaurar" : "eliminar") + " el presupuesto: " + ((datos && datos.error) || "error del servidor (" + r.status + ")"));
+    return false;
+  } catch {
+    alert("No se ha podido completar la operación: no hay conexión con el servidor.");
+    return false;
+  }
+}
+
+async function consultarPresupuestosN8N(token, papelera) {
   const url = "https://n8n-n8n.vhtza8.easypanel.host/webhook/consultar-presupuestos";
   try {
     const respuesta = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, papelera: !!papelera }),
     });
     if (!respuesta.ok) return [];
     const datos = await respuesta.json();
@@ -6004,17 +6022,18 @@ function AuditoriaScreen({ sesion }) {
             <thead>
               <tr>
                 <th style={th}>Fecha</th><th style={th}>Cliente</th><th style={th}>Anterior</th>
-                <th style={th}>Nuevo</th><th style={th}>Usuario</th>
+                <th style={th}>Nuevo</th><th style={th}>Usuario</th><th style={th}>Detalle</th>
               </tr>
             </thead>
             <tbody>
                 {lista.map((r) => (
                 <tr key={r.id}>
                   <td style={td}>{formatFecha(r.fecha)}</td>
-                  <td style={td}>{r.empresa || r.nombre}</td>
+                  <td style={td}>{r.empresa || r.nombre || `Presupuesto nº ${r.presupuesto_id} (borrado definitivamente)`}</td>
                   <td style={td}>{r.estado_anterior || "—"}</td>
-                  <td style={{ ...td, fontWeight: 600 }}>{r.estado_nuevo}</td>
+                  <td style={{ ...td, fontWeight: 600, color: r.estado_nuevo === "eliminado" ? "#C0362C" : undefined }}>{r.estado_nuevo}</td>
                   <td style={td}>{r.usuario}</td>
+                  <td style={{ ...td, color: MUTE }}>{r.detalle || ""}</td>
                 </tr>
               ))}
             </tbody>
@@ -6051,6 +6070,10 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   const [filtroModelo, setFiltroModelo] = useState("");
   const [aviso, setAviso] = useState(null);
   const avisoTimer = React.useRef(null);
+  const esAdmin = sesion?.rol === "admin";
+  const [confirmar, setConfirmar] = useState(null); // { r, motivo }
+  const [verPapelera, setVerPapelera] = useState(false);
+  const [papelera, setPapelera] = useState([]);
 
   const [oficinasReales, setOficinasReales] = useState([]);
 
@@ -6062,8 +6085,30 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
     misOficinasN8N(sesion?.token).then((o) => setOficinasReales(Array.isArray(o) ? o : []));
   }, []);
 
-  function eliminar(id) {
-    setRegistros((prev) => prev.filter((r) => r.id !== id));
+    function cargarPapelera() {
+    if (!esAdmin) return;
+    consultarPresupuestosN8N(sesion?.token, true).then((d) => setPapelera(Array.isArray(d) ? d : []));
+  }
+  useEffect(() => { cargarPapelera(); }, []);
+
+  async function confirmarEliminar() {
+    const c = confirmar;
+    if (!c) return;
+    setConfirmar(null);
+    const ok = await eliminarPresupuestoN8N(sesion.token, c.r.id, "eliminar", c.motivo.trim());
+    if (!ok) return;
+    setRegistros((prev) => prev.filter((x) => x.id !== c.r.id));
+    cargarPapelera();
+    clearTimeout(avisoTimer.current);
+    setAviso({ tipo: "eliminar", id: c.r.id, registro: c.r, texto: `${c.r.modelo || "Presupuesto"} de ${c.r.empresa || c.r.nombre || "cliente"} enviado a la papelera` });
+    avisoTimer.current = setTimeout(() => setAviso(null), 6000);
+  }
+
+  async function restaurar(r) {
+    const ok = await eliminarPresupuestoN8N(sesion.token, r.id, "restaurar");
+    if (!ok) return;
+    setPapelera((prev) => prev.filter((x) => x.id !== r.id));
+    setRegistros((prev) => [{ ...r, eliminado_en: null, eliminado_por: null, motivo_eliminacion: null }, ...prev.filter((x) => x.id !== r.id)]);
   }
 
 const oficinasDisponibles = [
@@ -6188,8 +6233,9 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
   async function deshacerEstado() {
     const a = aviso;
     if (!a) return;
-    clearTimeout(avisoTimer.current);
+        clearTimeout(avisoTimer.current);
     setAviso(null);
+    if (a.tipo === "eliminar") { await restaurar(a.registro); return; }
     const ok = await actualizarEstadoPresupuestoN8N(sesion.token, a.id, a.anterior);
     if (ok) setRegistros((prev) => prev.map((x) => (x.id === a.id ? { ...x, estado: a.anterior } : x)));
   }
@@ -6211,6 +6257,11 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
           >
             <FileText size={14} /> Exportar a Excel
           </button>
+                    {esAdmin && (
+            <button onClick={() => { setVerPapelera((v) => !v); cargarPapelera(); }} aria-pressed={verPapelera} style={btn(verPapelera ? NAVY : "#fff", verPapelera ? "#fff" : NAVY, HAIR)}>
+              <Trash2 size={14} /> Papelera{papelera.length ? ` (${papelera.length})` : ""}
+            </button>
+          )}
 <div
   style={{
     display: "flex",
@@ -6304,8 +6355,50 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
         </div>
       </div>
 
+            {esAdmin && verPapelera && (
+        <div style={{ backgroundColor: "#fff", border: `1px solid ${HAIR}`, borderRadius: 14, padding: "16px 20px", marginBottom: 16 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: NAVY }}>Papelera</div>
+          <div style={{ fontSize: 12, color: MUTE, margin: "3px 0 10px" }}>Los presupuestos eliminados se pueden restaurar durante 30 días. Después se borran definitivamente.</div>
+          {papelera.length === 0 ? (
+            <div style={{ fontSize: 13, color: MUTE, padding: "8px 0" }}>La papelera está vacía.</div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 720 }}>
+                <thead>
+                  <tr style={{ color: MUTE, fontSize: 10.5, textAlign: "left" }}>
+                    <th style={{ padding: "8px 8px 8px 0", fontWeight: 600 }}>CLIENTE</th>
+                    <th style={{ padding: 8, fontWeight: 600 }}>PRESUPUESTO</th>
+                    <th style={{ padding: 8, fontWeight: 600 }}>ELIMINADO</th>
+                    <th style={{ padding: 8, fontWeight: 600 }}>MOTIVO</th>
+                    <th style={{ padding: "8px 0 8px 8px", fontWeight: 600, textAlign: "right" }}>QUEDAN</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {papelera.map((r) => {
+                    const quedan = Math.max(0, 30 - (diasDesde(r.eliminado_en) || 0));
+                    return (
+                      <tr key={r.id} style={{ borderTop: `1px solid ${HAIR}` }}>
+                        <td style={{ padding: "10px 8px 10px 0", fontWeight: 600, color: NAVY }}>{r.empresa || r.nombre || "Sin nombre"}</td>
+                        <td style={{ padding: 10 }}>{r.modelo} · {eur(Number(r.total) || 0)}</td>
+                        <td style={{ padding: 10, color: STEEL }}>{formatFecha(r.eliminado_en)} · {r.eliminado_por}</td>
+                        <td style={{ padding: 10, color: STEEL }}>{r.motivo_eliminacion || "—"}</td>
+                        <td style={{ padding: "10px 0 10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                          <span style={{ fontSize: 11.5, color: quedan <= 5 ? "#B45309" : MUTE, marginRight: 10 }}>{quedan} día{quedan !== 1 ? "s" : ""}</span>
+                          <button onClick={() => restaurar(r)} style={{ ...btn("#fff", NAVY, HAIR), padding: "5px 10px", fontSize: 11.5 }}>Restaurar</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
             {!cargando && (
         <div className="resumen-estados" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12, marginBottom: 16 }}>
+          
           {resumen.map((x) => {
             const activo = filtroEstado === x.id;
             const ui = x.ui;
@@ -6440,9 +6533,11 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                               );
                             })}
                           </div>
-                          <button onClick={() => eliminar(r.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#C0362C" }}>
-                            <Trash2 size={14} />
-                          </button>
+                            {esAdmin && (
+                            <button onClick={() => setConfirmar({ r, motivo: "" })} aria-label="Eliminar presupuesto" title="Eliminar" style={{ background: "none", border: "none", cursor: "pointer", color: "#C0362C" }}>
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -6459,6 +6554,23 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
           <button onClick={deshacerEstado} style={{ fontFamily: "inherit", fontSize: 13, fontWeight: 700, background: "none", border: "none", color: "#FFD166", cursor: "pointer", padding: "4px 6px" }}>Deshacer</button>
         </div>
             )}
+                  {confirmar && (
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9998 }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="dlg-eliminar-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 24, width: 420, maxWidth: "calc(100vw - 32px)", boxShadow: "0 12px 32px rgba(0,37,61,0.25)", borderTop: "4px solid #C0362C" }}>
+            <div id="dlg-eliminar-titulo" style={{ fontSize: 16, fontWeight: 700, color: NAVY, marginBottom: 6 }}>¿Eliminar este presupuesto?</div>
+            <div style={{ fontSize: 13, color: STEEL, lineHeight: 1.5, marginBottom: 12 }}>
+              <b>{confirmar.r.empresa || confirmar.r.nombre || "Cliente"}</b> · {confirmar.r.modelo} · {eur(Number(confirmar.r.total) || 0)}<br />
+              Irá a la papelera: podrás restaurarlo durante 30 días. Después se borrará definitivamente.
+            </div>
+            <label htmlFor="motivo-eliminar" style={{ display: "block", fontSize: 12, fontWeight: 600, color: STEEL, marginBottom: 5 }}>Motivo (opcional)</label>
+            <input id="motivo-eliminar" autoFocus maxLength={300} value={confirmar.motivo} onChange={(e) => setConfirmar({ ...confirmar, motivo: e.target.value })} placeholder="Ej.: duplicado, error al crearlo..." style={{ width: "100%", fontSize: 13.5, padding: "9px 11px", borderRadius: 8, border: `1px solid ${HAIR}`, marginBottom: 16, fontFamily: "inherit" }} />
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button onClick={() => setConfirmar(null)} style={btn("#fff", NAVY, HAIR)}>Cancelar</button>
+              <button onClick={confirmarEliminar} style={btn("#C0362C", "#fff")}>Eliminar</button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );
