@@ -6087,6 +6087,9 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   const [filtroOficina, setFiltroOficina] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("");
   const [filtroModelo, setFiltroModelo] = useState("");
+  const CLIENTES_POR_PAGINA = 30;
+  const [limiteClientes, setLimiteClientes] = useState(CLIENTES_POR_PAGINA);
+  useEffect(() => { setLimiteClientes(CLIENTES_POR_PAGINA); }, [busqueda, filtroOficina, filtroEstado, filtroModelo]);
   const [aviso, setAviso] = useState(null);
   const avisoTimer = React.useRef(null);
   const esAdmin = sesion?.rol === "admin";
@@ -6477,7 +6480,7 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {listaGrupos.map((g) => {
+           {listaGrupos.slice(0, limiteClientes).map((g) => {
                         const abierto = !!filtroEstado || expandido === g.key;
             const totalCliente = g.visibles.reduce((s, r) => s + (Number(r.total) || 0), 0);
             const pastillas = Object.keys(ESTADO_UI)
@@ -6572,9 +6575,16 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                     ))}
                   </div>
                 )}
-              </div>
+                </div>
             );
                     })}
+          {listaGrupos.length > limiteClientes && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: "8px 0 4px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12.5, color: MUTE }}>Mostrando {limiteClientes} de {listaGrupos.length} clientes</span>
+              <button onClick={() => setLimiteClientes((n) => n + CLIENTES_POR_PAGINA)} style={btn("#fff", NAVY, HAIR)}>Mostrar {Math.min(CLIENTES_POR_PAGINA, listaGrupos.length - limiteClientes)} más</button>
+              <button onClick={() => setLimiteClientes(listaGrupos.length)} style={{ fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, color: STEEL, background: "none", border: "none", cursor: "pointer" }}>Mostrar todos</button>
+            </div>
+          )}
         </div>
       )}
       {aviso && (
