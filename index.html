@@ -293,6 +293,25 @@ async function misOficinasN8N(token) {
   }
 }
 
+async function obtenerPresupuestoN8N(token, id) {
+  const url = "https://n8n-n8n.vhtza8.easypanel.host/webhook/obtener-presupuesto";
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, id }),
+    });
+    const d = await r.json().catch(() => null);
+    const fila = Array.isArray(d) ? d[0] : d;
+    if (r.ok && fila && fila.datos_completos) return fila.datos_completos;
+    if (r.status !== 401) alert("No se ha podido abrir el presupuesto: " + ((fila && fila.error) || "no existe o no tienes permiso"));
+    return null;
+  } catch {
+    alert("No se ha podido abrir el presupuesto: no hay conexión con el servidor.");
+    return null;
+  }
+}
+
 async function eliminarPresupuestoN8N(token, id, accion, motivo) {
   const url = "https://n8n-n8n.vhtza8.easypanel.host/webhook/eliminar-presupuesto";
   try {
@@ -6071,6 +6090,15 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   const [aviso, setAviso] = useState(null);
   const avisoTimer = React.useRef(null);
   const esAdmin = sesion?.rol === "admin";
+  const [abriendoId, setAbriendoId] = useState(null);
+
+  async function recuperar(r) {
+    if (abriendoId) return;
+    setAbriendoId(r.id);
+    const datos = r.datos_completos || (await obtenerPresupuestoN8N(sesion?.token, r.id));
+    setAbriendoId(null);
+    if (datos) onAbrirPresupuesto(r.modelo_id, datos, r.id);
+  }
   const [confirmar, setConfirmar] = useState(null); // { r, motivo }
   const [verPapelera, setVerPapelera] = useState(false);
   const [papelera, setPapelera] = useState([]);
@@ -6509,12 +6537,13 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                           <span style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{eur(Number(r.total) || 0)}</span>
                           <button
-                            onClick={() => onAbrirPresupuesto(r.modelo_id, r.datos_completos, r.id)}
+                              onClick={() => recuperar(r)}
+                            disabled={abriendoId === r.id}
                             style={{ ...btn("#fff", NAVY, HAIR), padding: "5px 10px", fontSize: 11.5 }}
                           >
-                            Recuperar
+                            {abriendoId === r.id ? "Abriendo..." : "Recuperar"}
                           </button>
-                                                    <div role="group" aria-label="Estado del presupuesto" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            <div role="group" aria-label="Estado del presupuesto" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                             {Object.keys(ESTADO_UI).map((id) => {
                               const ui = ESTADO_UI[id];
                               const on = estadoDe(r) === id;
