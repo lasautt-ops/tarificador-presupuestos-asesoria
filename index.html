@@ -2944,17 +2944,23 @@ function exportarExcel(registros) {
   XLSX.utils.book_append_sheet(libro, hoja, "Presupuestos");
   const fechaArchivo = todayDMY().replace(/\//g, "-");
   const nombreArchivo = `presupuestos_${fechaArchivo}.xlsx`;
+    window.LASAUTT_VERSION_EXCEL = "14-12-2026";
   try {
-    const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
-    const blob = new Blob([datos], { type: "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
+    const esSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
     const a = document.createElement("a");
-    a.href = url;
     a.download = nombreArchivo;
     a.style.display = "none";
+    if (esSafari) {
+      // Safari: enlace de datos, sin archivo temporal "blob" (era lo que fallaba)
+      const b64 = XLSX.write(libro, { bookType: "xlsx", type: "base64" });
+      a.href = "data:application/octet-stream;base64," + b64;
+    } else {
+      const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
+      a.href = URL.createObjectURL(new Blob([datos], { type: "application/octet-stream" }));
+    }
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 60000);
+    setTimeout(() => { document.body.removeChild(a); if (!esSafari) URL.revokeObjectURL(a.href); }, 60000);
   } catch (e) {
     console.error("Error exportando Excel:", e);
     alert("No se pudo exportar el Excel: " + (e && e.message ? e.message : e));
