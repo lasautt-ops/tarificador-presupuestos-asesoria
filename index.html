@@ -112,8 +112,8 @@ function todayDMY() {
 }
 
 const PDF_WEBHOOK_URL = "https://n8n-n8n.vhtza8.easypanel.host/webhook/pdf-presupuesto";
-const PDF_ESCALA = 2;      // nitidez de la captura (2 = actual)
-const PDF_CALIDAD = 0.95;  // calidad JPEG (0.95 = actual)
+const PDF_ESCALA = 1.5;    // nitidez de la captura
+const PDF_CALIDAD = 0.85;  // calidad JPEG
 let ultimaCopiaPDF = null; // { id, firma } para no subir dos veces el mismo documento
 function firmaTexto(s) {
   let h = 0;
