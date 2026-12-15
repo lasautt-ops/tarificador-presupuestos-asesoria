@@ -111,30 +111,96 @@ function todayDMY() {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
+const PDF_WEBHOOK_URL = "https://n8n-n8n.vhtza8.easypanel.host/webhook/pdf-presupuesto";
+const PDF_ESCALA = 2;      // nitidez de la captura (2 = actual)
+const PDF_CALIDAD = 0.95;  // calidad JPEG (0.95 = actual)
+let ultimaCopiaPDF = null; // { id, firma } para no subir dos veces el mismo documento
+function firmaTexto(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i += 7) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return s.length + ":" + h;
+}
+function tokenActual() {
+  try { return JSON.parse(window.localStorage.getItem(SESION_KEY)).token; } catch { return null; }
+}
+function avisoGlobal(texto, tipo) {
+  window.dispatchEvent(new CustomEvent("lasautt-aviso", { detail: { texto, tipo } }));
+}
+function preguntarDescargaSinGuardar() {
+  return new Promise((resolve) => {
+    window.dispatchEvent(new CustomEvent("lasautt-pdf-sin-guardar", { detail: resolve }));
+  });
+}
+async function subirCopiaPDF(pdf, presupuestoId, motivo, token) {
+  const base64 = pdf.output("datauristring").split(",")[1];
+  const firma = pdf.__firma || firmaTexto(base64);
+    if (ultimaCopiaPDF && ultimaCopiaPDF.id === presupuestoId && ultimaCopiaPDF.firma === firma) {
+    avisoGlobal("El documento no ha cambiado: ya tiene una copia guardada.", "ok"); // mismo documento: no se duplica
+    return;
+  }
+  try {
+    const sello = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const r = await fetch(PDF_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: token || tokenActual(),
+        accion: "guardar",
+        id: presupuestoId,
+        motivo,
+        nombreArchivo: `presupuesto-${presupuestoId}-${motivo}-${sello}.pdf`,
+        pdfBase64: base64,
+      }),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    ultimaCopiaPDF = { id: presupuestoId, firma };
+    avisoGlobal("Copia del documento guardada", "ok");
+  } catch (e) {
+    console.error("Copia PDF:", e);
+    avisoGlobal("El presupuesto está guardado, pero no se pudo guardar la copia del PDF.", "error");
+  }
+}
+async function guardarCopiaPDF(presupuestoId, motivo, token) {
+  avisoGlobal("Guardando copia del documento...", "info");
+  const pdf = await construirDocumentoPDF();
+  if (pdf) await subirCopiaPDF(pdf, presupuestoId, motivo, token);
+}
+
 async function generarPDF(nombreArchivo = "propuesta") {
+  if (!presupuestoAbierto && !(await preguntarDescargaSinGuardar())) return;
+  const pdf = await construirDocumentoPDF();
+  if (!pdf) return;
+  pdf.save(`${nombreArchivo}.pdf`);
+  if (presupuestoAbierto) subirCopiaPDF(pdf, presupuestoAbierto.id, "descargar");
+}
+
+async function construirDocumentoPDF() {
   const hojas = document.querySelectorAll("#right-scroll .hoja");
-  if (!hojas.length) return;
+  if (!hojas.length) return null;
 
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const anchoPDF = 210;
+  let huella = "";
   const altoPDF = 297;
 
   for (let i = 0; i < hojas.length; i++) {
     const hoja = hojas[i];
     const canvas = await window.html2canvas(hoja, {
-      scale: 2,
+      scale: PDF_ESCALA,
       useCORS: true,
       backgroundColor: "#ffffff",
     });
-    const imgData = canvas.toDataURL("image/jpeg", 0.95);
+    const imgData = canvas.toDataURL("image/jpeg", PDF_CALIDAD);
+    huella += firmaTexto(imgData) + "|";
     const altoImagen = (canvas.height * anchoPDF) / canvas.width;
 
     if (i > 0) pdf.addPage();
     pdf.addImage(imgData, "JPEG", 0, 0, anchoPDF, Math.min(altoImagen, altoPDF), undefined, "FAST");
   }
 
-  pdf.save(`${nombreArchivo}.pdf`);
+    pdf.__firma = huella;
+  return pdf;
 }
 
 async function actualizarEstadoPresupuestoN8N(token, id, estado) {
@@ -189,6 +255,7 @@ async function enviarPresupuestoAN8N(datos) {
       const fila = Array.isArray(d) ? d[0] : d;
       const idGuardado = (fila && fila.id) || id;
       if (idGuardado) marcarPresupuestoAbierto(idGuardado, datos.modeloId, false);
+      if (idGuardado) setTimeout(() => guardarCopiaPDF(idGuardado, "guardar", datos.token), 300);
       return true;
     }
     if (respuesta.status !== 401) {
@@ -554,6 +621,52 @@ function LoginScreen({ onLoginOk, aviso }) {
   );
 }
 
+function DialogoPDFSinGuardar() {
+  const [resolver, setResolver] = useState(null);
+  useEffect(() => {
+    const abrir = (e) => setResolver(() => e.detail);
+    window.addEventListener("lasautt-pdf-sin-guardar", abrir);
+    return () => window.removeEventListener("lasautt-pdf-sin-guardar", abrir);
+  }, []);
+  if (!resolver) return null;
+  const elegir = (v) => { resolver(v); setResolver(null); };
+  return (
+    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9998, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="dlg-pdf-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 24, width: 420, maxWidth: "calc(100vw - 32px)", boxShadow: "0 12px 32px rgba(0,37,61,0.25)", borderTop: "4px solid #E0A100" }}>
+        <div id="dlg-pdf-titulo" style={{ fontSize: 16, fontWeight: 700, color: NAVY, marginBottom: 6 }}>Este presupuesto no está guardado</div>
+        <div style={{ fontSize: 13, color: STEEL, lineHeight: 1.5, marginBottom: 18 }}>
+          Si descargas el PDF ahora, no quedará copia en la base de datos. Te recomendamos pulsar antes «Guardar en base de datos».
+        </div>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button onClick={() => elegir(true)} style={btn("#fff", NAVY, HAIR)}>Descargar sin guardar</button>
+          <button onClick={() => elegir(false)} style={btn(NAVY, "#fff")}>Volver y guardar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AvisoGlobal() {
+  const [aviso, setAviso] = useState(null);
+  useEffect(() => {
+    let temporizador;
+    const mostrar = (e) => {
+      clearTimeout(temporizador);
+      setAviso(e.detail);
+      if (e.detail.tipo !== "info") temporizador = setTimeout(() => setAviso(null), e.detail.tipo === "error" ? 8000 : 3500);
+    };
+    window.addEventListener("lasautt-aviso", mostrar);
+    return () => { clearTimeout(temporizador); window.removeEventListener("lasautt-aviso", mostrar); };
+  }, []);
+  if (!aviso) return null;
+  const fondo = aviso.tipo === "error" ? "#9B2226" : aviso.tipo === "ok" ? "#146C43" : NAVY;
+  return (
+    <div role="status" style={{ position: "fixed", right: 20, bottom: 20, zIndex: 9997, backgroundColor: fondo, color: "#fff", padding: "10px 14px", borderRadius: 10, fontSize: 12.5, boxShadow: "0 8px 24px rgba(0,37,61,0.25)", maxWidth: "calc(100vw - 40px)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      {aviso.texto}
+    </div>
+  );
+}
+
 function DialogoGuardado() {
   const [resolver, setResolver] = useState(null);
   useEffect(() => {
@@ -694,6 +807,8 @@ function AvisoSesion({ sesion, onLogout }) {
     <>
       <SuiteLasautt sesion={sesion} onLogout={cerrarSesionApp} />
        <DialogoGuardado />
+       <DialogoPDFSinGuardar />
+      <AvisoGlobal />
       <AvisoSesion sesion={sesion} onLogout={cerrarSesionApp} />
     </>
   );
@@ -6094,6 +6209,41 @@ function ClientesScreen({ onAbrirPresupuesto, sesion }) {
   const avisoTimer = React.useRef(null);
   const esAdmin = sesion?.rol === "admin";
   const [abriendoId, setAbriendoId] = useState(null);
+  const [pdfsDe, setPdfsDe] = useState(null); // { r, lista, cargando }
+
+  async function verPdfs(r) {
+    setPdfsDe({ r, lista: [], cargando: true });
+    try {
+      const resp = await fetch(PDF_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: sesion?.token, accion: "listar", id: r.id }),
+      });
+      const d = await resp.json().catch(() => []);
+      setPdfsDe({ r, lista: (Array.isArray(d) ? d : []).filter((x) => x && x.id), cargando: false });
+    } catch {
+      setPdfsDe({ r, lista: [], cargando: false });
+    }
+  }
+
+  async function abrirPdf(r, pdf) {
+    const ventana = window.open("", "_blank");
+    try {
+      const resp = await fetch(PDF_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: sesion?.token, accion: "abrir", id: r.id, pdfId: pdf.id }),
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      if (ventana) ventana.location.href = url; else window.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      if (ventana) ventana.close();
+      alert("No se ha podido abrir el PDF.");
+    }
+  }
 
   async function recuperar(r) {
     if (abriendoId) return;
@@ -6546,6 +6696,11 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                           >
                             {abriendoId === r.id ? "Abriendo..." : "Recuperar"}
                           </button>
+                            {Number(r.num_pdfs) > 0 && (
+                            <button onClick={() => verPdfs(r)} title="Copias guardadas del documento" style={{ ...btn("#fff", NAVY, HAIR), padding: "5px 10px", fontSize: 11.5 }}>
+                              PDF ({r.num_pdfs})
+                            </button>
+                          )}
                             <div role="group" aria-label="Estado del presupuesto" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                             {Object.keys(ESTADO_UI).map((id) => {
                               const ui = ESTADO_UI[id];
@@ -6593,6 +6748,38 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
           <button onClick={deshacerEstado} style={{ fontFamily: "inherit", fontSize: 13, fontWeight: 700, background: "none", border: "none", color: "#FFD166", cursor: "pointer", padding: "4px 6px" }}>Deshacer</button>
         </div>
             )}
+
+                  {pdfsDe && (
+        <div onClick={() => setPdfsDe(null)} style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9998 }}>
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="dlg-pdfs-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 24, width: 480, maxWidth: "calc(100vw - 32px)", maxHeight: "80vh", overflowY: "auto", boxShadow: "0 12px 32px rgba(0,37,61,0.25)" }}>
+            <div id="dlg-pdfs-titulo" style={{ fontSize: 16, fontWeight: 700, color: NAVY }}>Copias del documento</div>
+            <div style={{ fontSize: 12.5, color: STEEL, margin: "4px 0 14px" }}>{pdfsDe.r.empresa || pdfsDe.r.nombre} · {pdfsDe.r.modelo}</div>
+            {pdfsDe.cargando ? (
+              <div style={{ fontSize: 13, color: MUTE, padding: "10px 0" }}>Cargando...</div>
+            ) : pdfsDe.lista.length === 0 ? (
+              <div style={{ fontSize: 13, color: MUTE, padding: "10px 0" }}>No hay copias guardadas.</div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {pdfsDe.lista.map((p) => (
+                  <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 12px", border: `1px solid ${HAIR}`, borderRadius: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: NAVY }}>
+                        {new Date(p.fecha).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: MUTE }}>{p.motivo === "descargar" ? "Al descargar el PDF" : "Al guardar"} · {p.creado_por}</div>
+                    </div>
+                    <button onClick={() => abrirPdf(pdfsDe.r, p)} style={{ ...btn(NAVY, "#fff"), padding: "6px 12px", fontSize: 12 }}>Abrir</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+              <button onClick={() => setPdfsDe(null)} style={btn("#fff", NAVY, HAIR)}>Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
                   {confirmar && (
         <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9998 }}>
           <div role="dialog" aria-modal="true" aria-labelledby="dlg-eliminar-titulo" style={{ backgroundColor: "#fff", borderRadius: 14, padding: 24, width: 420, maxWidth: "calc(100vw - 32px)", boxShadow: "0 12px 32px rgba(0,37,61,0.25)", borderTop: "4px solid #C0362C" }}>
