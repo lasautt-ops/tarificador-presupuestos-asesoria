@@ -429,6 +429,10 @@ async function listarUsuariosN8N(token) {
   }
 }
 
+function ultimaFecha(lista) {
+  return (lista || []).reduce((m, r) => (!m || new Date(r.fecha) > new Date(m) ? r.fecha : m), null);
+}
+
 function formatFecha(f) {
   if (!f) return "";
   const d = new Date(f);
@@ -478,6 +482,7 @@ const MODELOS = [
   { id: "sociedad-sin", label: "Sociedad fiscal sin trabajadores", logo: LOGO_CE_MENU, disponible: true },
   { id: "sociedad-lab", label: "Sociedad fiscal y laboral", logo: LOGO_CE_MENU, disponible: true },
   { id: "sociedad-laboral", label: "Sociedad laboral", logo: LOGO_CE_MENU, disponible: true },
+  { id: "grupo-empresas", label: "Grupo de empresas", logo: LOGO_CE_MENU, disponible: true, roles: ["admin", "territorial"] },
   { 
   id: "zm-datos",
   label: "ZM Protección de Datos",
@@ -500,6 +505,7 @@ const GRUPOS_MENU = [
       "sociedad-sin",
       "sociedad-lab",
       "sociedad-laboral",
+      "grupo-empresas",
     ],
   },
   {
@@ -617,6 +623,75 @@ function LoginScreen({ onLoginOk, aviso }) {
           {cargando ? "Accediendo..." : "Entrar"}
         </button>
       </form>
+    </div>
+  );
+}
+
+const ANCHO_FORM_KEY = "lasautt_ancho_formulario";
+const ANCHO_FORM_MIN = 300;
+
+function AsaFormulario() {
+  const [pos, setPos] = useState(null);
+  const [encima, setEncima] = useState(false);
+  const arrastrando = React.useRef(false);
+  useEffect(() => {
+    const guardado = Number(window.localStorage?.getItem(ANCHO_FORM_KEY));
+    if (guardado >= ANCHO_FORM_MIN) document.documentElement.style.setProperty("--ancho-formulario", guardado + "px");
+    const medir = () => {
+      if (arrastrando.current) return;
+      const lay = document.getElementById("main-layout");
+      if (!lay || !lay.firstElementChild || window.innerWidth <= 1100) { setPos(null); return; }
+      const r = lay.firstElementChild.getBoundingClientRect();
+      setPos((p) => (p && p.x === r.right && p.y === r.top && p.h === r.height ? p : { x: r.right, y: r.top, h: r.height }));
+    };
+    medir();
+    const t = setInterval(medir, 400);
+    window.addEventListener("resize", medir);
+    return () => { clearInterval(t); window.removeEventListener("resize", medir); };
+  }, []);
+  const empezar = (e) => {
+    e.preventDefault();
+    const lay = document.getElementById("main-layout");
+    if (!lay) return;
+    const izq = lay.getBoundingClientRect().left;
+    arrastrando.current = true;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    let ancho = null;
+    const mover = (ev) => {
+      ancho = Math.round(Math.min(Math.max(ev.clientX - izq, ANCHO_FORM_MIN), Math.max(ANCHO_FORM_MIN, window.innerWidth * 0.6)));
+      document.documentElement.style.setProperty("--ancho-formulario", ancho + "px");
+      setPos((p) => (p ? { ...p, x: izq + ancho } : p));
+    };
+    const soltar = () => {
+      arrastrando.current = false;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      window.removeEventListener("mousemove", mover);
+      window.removeEventListener("mouseup", soltar);
+      if (ancho) { try { window.localStorage?.setItem(ANCHO_FORM_KEY, String(ancho)); } catch {} }
+    };
+    window.addEventListener("mousemove", mover);
+    window.addEventListener("mouseup", soltar);
+  };
+  const reiniciar = () => {
+    document.documentElement.style.removeProperty("--ancho-formulario");
+    try { window.localStorage?.removeItem(ANCHO_FORM_KEY); } catch {}
+  };
+  if (!pos) return null;
+  return (
+    <div
+      className="no-print"
+      role="separator"
+      aria-orientation="vertical"
+      title="Arrastra para ensanchar el formulario · doble clic para volver al tamaño normal"
+      onMouseDown={empezar}
+      onDoubleClick={reiniciar}
+      onMouseEnter={() => setEncima(true)}
+      onMouseLeave={() => setEncima(false)}
+      style={{ position: "fixed", left: pos.x - 1, top: pos.y, height: pos.h, width: 10, cursor: "col-resize", zIndex: 40, display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: encima ? "rgba(163,52,59,0.10)" : "transparent" }}
+    >
+      <div style={{ width: 4, height: 44, borderRadius: 4, backgroundColor: encima ? RED : HAIR }} />
     </div>
   );
 }
@@ -809,6 +884,7 @@ function AvisoSesion({ sesion, onLogout }) {
        <DialogoGuardado />
        <DialogoPDFSinGuardar />
       <AvisoGlobal />
+      <AsaFormulario />
       <AvisoSesion sesion={sesion} onLogout={cerrarSesionApp} />
     </>
   );
@@ -823,6 +899,7 @@ function SuiteLasautt({ sesion, onLogout }) {
     "clientes-abono": true,
     "zm-proteccion": true,
     "alsago-formacion": true,
+    "avanta-prevencion": true,
   });
   const modelo = MODELOS.find((m) => m.id === vista);
   const [datosRecuperados, setDatosRecuperados] = useState(null);
@@ -849,6 +926,7 @@ function SuiteLasautt({ sesion, onLogout }) {
                 .btn-menu, .backdrop-menu { display: none; }
         #right-scroll { justify-content: flex-start !important; align-items: flex-start !important; }
         #right-scroll .hoja { margin-left: auto !important; margin-right: auto !important; flex-shrink: 0; }
+        @media (min-width: 1101px) { #main-layout { grid-template-columns: var(--ancho-formulario, 380px) 1fr !important; } }
         @media (max-width: 1100px) {
           .btn-menu { display: inline-flex; }
           .sidebar-app { position: fixed !important; top: 0; bottom: 0; left: 0; z-index: 60; transform: translateX(-100%); transition: transform .2s ease; box-shadow: 0 0 24px rgba(0,0,0,.3); }
@@ -1070,7 +1148,7 @@ function SuiteLasautt({ sesion, onLogout }) {
                       modeloId
                   );
 
-                if (!m) return null;
+                                if (!m || (m.roles && !m.roles.includes(sesion.rol))) return null;
 
                 const Icon = m.icon;
                 const activo =
@@ -1172,6 +1250,7 @@ function renderVista(vista, label, datosRecuperados, limpiarRecuperados, abrirPr
       return <PlantillaFiscalSimple label={label} modeloId={vista} datosRecuperados={datosRecuperados} limpiarRecuperados={limpiarRecuperados} sesion={sesion} />;
     case "autonomo-lab":
     case "sociedad-lab":
+    case "grupo-empresas":
       return <PlantillaFiscalYLaboral label={label} modeloId={vista} datosRecuperados={datosRecuperados} limpiarRecuperados={limpiarRecuperados} sesion={sesion} />;
     case "sociedad-laboral":
       return <PlantillaSociedadLaboral label={label} modeloId={vista} datosRecuperados={datosRecuperados} limpiarRecuperados={limpiarRecuperados} sesion={sesion} />;
@@ -1955,6 +2034,153 @@ function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiar
   );
 }
 
+// ===== Presupuesto de GRUPO DE EMPRESAS (usa la plantilla Fiscal y Laboral) =====
+const CONCEPTOS_GRUPO = [
+  "Servicio Laboral Integral Gestión y Asesoramiento (*)",
+  "Servicio Fiscal y Contable",
+  "Servicio asesoramiento fiscal",
+  "Servicio asesoramiento laboral",
+  "Servicio contable",
+  "Servicio NOTESS",
+  "Cumplimiento y presentación de obligaciones por ser entidad inactiva.",
+];
+function nuevaLineaGrupo(concepto = "", tarifa = "mensual") {
+  return { id: uid(), concepto, cantidad: 1, precioMes: 0, dto: 0, tarifa };
+}
+function empresasGrupoIniciales() {
+  return [{ id: uid(), nombre: "", cif: "", lineas: [nuevaLineaGrupo("Servicio asesoramiento fiscal"), nuevaLineaGrupo("Servicio asesoramiento laboral")] }];
+}
+function importeLineaGrupo(l) {
+  return (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0) * (1 - (Number(l.dto) || 0) / 100);
+}
+function sumaGrupo(empresas, tarifa) {
+  return empresas.reduce((s, e) => s + e.lineas.reduce((s2, l) => s2 + ((l.tarifa || "mensual") === tarifa && !l.ocultarImporte ? importeLineaGrupo(l) : 0), 0), 0);
+}
+function detalleLineaGrupo(l) {
+  const cant = Number(l.cantidad) || 0;
+  const dto = Number(l.dto) || 0;
+  const base = cant !== 1 ? `${cant} x ${eur(Number(l.precioMes) || 0)}` : eur(Number(l.precioMes) || 0);
+  if (dto) return `${base} x ${dto}% de descuento`;
+  return cant !== 1 ? base : "";
+}
+
+function GrupoEditor({ empresas, setEmpresas }) {
+  const setEmp = (eid, fn) => setEmpresas((prev) => prev.map((e) => (e.id === eid ? fn(e) : e)));
+  const setLin = (eid, lid, patch) => setEmp(eid, (e) => ({ ...e, lineas: e.lineas.map((l) => (l.id === lid ? { ...l, ...patch } : l)) }));
+  const btnMini = (activo) => ({ ...btn("#fff", activo ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" });
+  return (
+    <div>
+      {empresas.map((e, i) => (
+        <div key={e.id} style={{ border: `1px solid ${HAIR}`, borderRadius: 10, padding: 10, marginTop: 10, backgroundColor: "#FAFBFC" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "#fff", backgroundColor: NAVY, borderRadius: 999, padding: "2px 9px" }}>Empresa {i + 1}</span>
+            <button onClick={() => setEmpresas((prev) => prev.filter((x) => x.id !== e.id))} style={{ marginLeft: "auto", background: "none", border: "none", color: "#C0362C", cursor: "pointer", fontSize: 11 }}>Quitar empresa</button>
+          </div>
+          <input style={{ ...inputStyle, fontWeight: 600 }} placeholder="Nombre de la empresa" value={e.nombre}
+            onChange={(ev) => { const v = ev.target.value; setEmp(e.id, (x) => ({ ...x, nombre: v })); }} />
+          <input style={{ ...inputStyle, marginTop: 6 }} placeholder="CIF (opcional, no sale en el PDF)" value={e.cif}
+            onChange={(ev) => { const v = ev.target.value; setEmp(e.id, (x) => ({ ...x, cif: v })); }} />
+          {e.lineas.map((l) => (
+            <div key={l.id} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${HAIR}` }}>
+               <select style={inputStyle} value="" onChange={(ev) => { if (ev.target.value) setLin(e.id, l.id, { concepto: ev.target.value }); }}>
+                <option value="">Elegir un servicio de la lista…</option>
+                {CONCEPTOS_GRUPO.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <input style={inputStyle} placeholder="Concepto (escríbelo o edítalo)" value={l.concepto}
+                onChange={(ev) => setLin(e.id, l.id, { concepto: ev.target.value })} />
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input style={{ ...inputStyle, width: 55 }} type="number" title="Cantidad" placeholder="Cant." value={l.cantidad}
+                  onChange={(ev) => setLin(e.id, l.id, { cantidad: ev.target.value })} />
+                <span style={{ fontSize: 12, color: MUTE }}>x</span>
+                <input style={{ ...inputStyle, width: 85 }} type="number" title="Precio" placeholder="€" value={l.precioMes}
+                  onChange={(ev) => setLin(e.id, l.id, { precioMes: ev.target.value })} />
+                <input style={{ ...inputStyle, width: 60 }} type="number" title="Descuento %" placeholder="Dto." value={l.dto || ""}
+                  onChange={(ev) => setLin(e.id, l.id, { dto: ev.target.value })} />
+                <span style={{ fontSize: 12, color: MUTE }}>%</span>
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <select style={{ ...inputStyle, width: 110 }} value={l.tarifa || "mensual"}
+                  onChange={(ev) => setLin(e.id, l.id, { tarifa: ev.target.value })}>
+                  <option value="mensual">Mensual</option>
+                  <option value="anual">Anual</option>
+                </select>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: NAVY, flex: 1, textAlign: "right" }}>
+                  {l.ocultarImporte ? "—" : eur(importeLineaGrupo(l))}
+                </span>
+                <button onClick={() => setEmp(e.id, (x) => ({ ...x, lineas: x.lineas.filter((y) => y.id !== l.id) }))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
+                  <Trash2 size={15} />
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button onClick={() => setLin(e.id, l.id, { ocultarConcepto: !l.ocultarConcepto })} style={btnMini(l.ocultarConcepto)}>
+                  {l.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}
+                </button>
+                <button onClick={() => setLin(e.id, l.id, { ocultarImporte: !l.ocultarImporte })} style={btnMini(l.ocultarImporte)}>
+                  {l.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}
+                </button>
+              </div>
+            </div>
+          ))}
+          <button onClick={() => setEmp(e.id, (x) => ({ ...x, lineas: [...x.lineas, nuevaLineaGrupo()] }))} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 10 }}>
+            <Plus size={14} /> Añadir línea
+          </button>
+        </div>
+      ))}
+      <button onClick={() => setEmpresas((prev) => [...prev, { id: uid(), nombre: "", cif: "", lineas: [nuevaLineaGrupo()] }])} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 12 }}>
+        <Plus size={14} /> Añadir empresa al grupo
+      </button>
+      <div style={{ fontSize: 12, color: MUTE, marginTop: 12 }}>
+        Mensual: <b style={{ color: NAVY }}>{eur(sumaGrupo(empresas, "mensual"))}</b> · Anual (no se suma al total): <b style={{ color: NAVY }}>{eur(sumaGrupo(empresas, "anual"))}</b>
+      </div>
+    </div>
+  );
+}
+
+function HonorariosGrupo({ empresas, mostrarTotal, total }) {
+  const bloques = [["mensual", "TARIFA MENSUAL"], ["anual", "TARIFA ANUAL"]];
+  return (
+    <div>
+      {bloques.map(([tarifa, titulo]) => {
+        const emps = empresas
+          .map((e) => ({ ...e, ls: e.lineas.filter((l) => (l.tarifa || "mensual") === tarifa) }))
+          .filter((e) => e.ls.length);
+        if (!emps.length) return null;
+        return (
+          <div key={tarifa} style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, margin: "4px 0 4px" }}>{titulo}</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+              <tbody>
+                {emps.map((e) => (
+                  <React.Fragment key={e.id}>
+                    <tr style={{ borderBottom: `1px solid ${NAVY}` }}>
+                      <td colSpan={2} style={{ padding: "8px 0 3px", fontWeight: 700, fontStyle: "italic" }}>{e.nombre || "Empresa"}</td>
+                      <td style={{ textAlign: "right", padding: "8px 0 3px", fontSize: 11 }}>IMPORTE</td>
+                    </tr>
+                    {e.ls.map((l) => (
+                      <tr key={l.id} style={{ borderBottom: `1px solid ${HAIR}` }}>
+                        <td style={{ padding: "5px 0" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                        <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : detalleLineaGrupo(l)}</td>
+                        <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{l.ocultarImporte ? "" : eur(importeLineaGrupo(l))}</td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                ))}
+                {tarifa === "mensual" && mostrarTotal && (
+                  <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
+                    <td colSpan={2} style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
+                    <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+
 // ---------- Plantilla: Autónomo/Sociedad Fiscal y Laboral (9 páginas) ----------
 
 function PlantillaFiscalYLaboral(props) {
@@ -1978,6 +2204,8 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
     { id: uid(), concepto: "Servicio Laboral Integral Gestión y Asesoramiento (*)", cantidad: 1, precioMes: 0 },
     { id: uid(), concepto: "Servicio Fiscal y Contable", cantidad: 1, precioMes: 0 },
   ]);
+  const esGrupo = modeloId === "grupo-empresas";
+  const [empresasGrupo, setEmpresasGrupo] = useState(() => empresasGrupoIniciales());
   const [lineasDesglose, setLineasDesglose] = useState([
     { id: uid(), concepto: "Cuota de Empresa (1ª Nómina)", cantidad: 1, precioMes: 0 },
     { id: uid(), concepto: "Precio por Nómina", cantidad: 1, precioMes: 0 },
@@ -1996,6 +2224,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
     if (d.servExtra3) setServExtra3(d.servExtra3);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.lineasDesglose) setLineasDesglose(d.lineasDesglose);
+    if (d.empresasGrupo) setEmpresasGrupo(d.empresasGrupo);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
     if (d.prestOcultas) setOcultas(d.prestOcultas);
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
@@ -2008,7 +2237,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
     const sumaLineas = (arr) => arr.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
-  const total = sumaLineas(lineasExtra) + sumaLineas(lineasDesglose);
+  const total = (esGrupo ? sumaGrupo(empresasGrupo, "mensual") : sumaLineas(lineasExtra)) + sumaLineas(lineasDesglose);
   const TOTAL_PAGINAS = 8;
   const fecha = cliente.fecha;
 
@@ -2023,7 +2252,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
           <button
             onClick={async () => {
               const resumen = { modelo: label, modeloId, nombre: cliente.nombre || "Cliente sin nombre", empresa: contrato.representacion, cif: contrato.cif, total, oficina: cliente.oficina, creadoPor: sesion?.nombre_usuario, token: sesion?.token, email: cliente.email, telefono: cliente.telefono };
-                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor };
+                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor, empresasGrupo: esGrupo ? empresasGrupo : undefined };
               guardarRegistro(resumen);
               const ok = await enviarPresupuestoAN8N({ ...resumen, datosCompletos });
               if (ok) {
@@ -2101,7 +2330,8 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
 
                     <div style={cardStyle}>
             <div style={sectionTitleStyle}>Honorarios — Servicios Presupuestados</div>
-            {lineasExtra.map((l) => (
+            {esGrupo && <GrupoEditor empresas={empresasGrupo} setEmpresas={setEmpresasGrupo} />}
+            {!esGrupo && lineasExtra.map((l) => (
               <div key={l.id} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, paddingBottom: 10, borderBottom: `1px dashed ${HAIR}` }}>
                 <input style={{ ...inputStyle }} placeholder="Concepto" value={l.concepto}
                   onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, concepto: e.target.value } : x)))} />
@@ -2134,9 +2364,11 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
                 </div>
               </div>
             ))}
+            {!esGrupo && (
             <button onClick={() => setLineasExtra((prev) => [...prev, { id: uid(), concepto: "", cantidad: 1, precioMes: 0 }])} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 10 }}>
               <Plus size={14} /> Añadir línea de honorarios
             </button>
+            )}
 
             <div style={{ ...sectionTitleStyle, marginTop: 20 }}>Desglose Tarifa Servicio Laboral</div>
             {lineasDesglose.map((l) => (
@@ -2357,10 +2589,11 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
             ))}
           </Pagina>
 
-          <Pagina fecha={fecha} numero={4} total={TOTAL_PAGINAS}>
+            <Pagina fecha={fecha} numero={4} total={TOTAL_PAGINAS}>
             <div style={{ fontSize: 17, color: NAVY, fontWeight: 600, marginBottom: 14 }}>Propuesta</div>
             <div style={{ fontSize: 15, color: RED, fontWeight: 600, marginBottom: 14 }}>Honorarios</div>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, marginBottom: 8 }}>Servicios Presupuestados:</div>
+            {esGrupo ? <HonorariosGrupo empresas={empresasGrupo} mostrarTotal={mostrarTotal} total={total} /> : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead><tr><th></th><th style={{ textAlign: "right", fontWeight: 600, paddingBottom: 6, paddingRight: 14 }}>CANT. x CUOTA</th><th style={{ textAlign: "right", fontWeight: 600, paddingBottom: 6 }}>IMPORTE</th></tr></thead>
               <tbody>
@@ -2377,8 +2610,9 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
                   </tr>
                 )}
-              </tbody>
+                </tbody>
             </table>
+            )}
 
             <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, marginTop: 18, marginBottom: 8 }}>Desglose Tarifa Servicio Laboral:</div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
@@ -6643,11 +6877,14 @@ const listaGrupos = Object.values(grupos).filter((g) => g.visibles.length > 0).f
                                     aria-expanded={abierto}
                   style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "16px 20px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, fontFamily: "inherit" }}
                 >
-                  <div>
+                    <div style={{ flex: "0 0 42%", minWidth: 0 }}>
                     <div style={{ fontSize: 14.5, fontWeight: 700, color: NAVY }}>{g.nombre || g.empresa || "Cliente sin nombre"}</div>
                     <div style={{ fontSize: 11.5, color: STEEL, marginTop: 3 }}>
                       {g.empresa ? `${g.empresa} \u00b7 ` : ""}{g.cif || "Sin CIF"}
                     </div>
+                  </div>
+                    <div style={{ flex: "1 1 auto", textAlign: "left", fontSize: 12, color: STEEL, whiteSpace: "nowrap" }}>
+                    <span style={{ display: "inline-block", width: 50 }}>{g.visibles.length === 1 ? "Fecha:" : "Último:"}</span><b style={{ color: NAVY, fontWeight: 600 }}>{formatFecha(ultimaFecha(g.visibles))}</b>
                   </div>
                                     <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
