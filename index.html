@@ -1070,6 +1070,22 @@ function SuiteLasautt({ sesion, onLogout }) {
     </button>
   )}
 
+  {sesion.rol === "admin" && (
+    <button
+      title="Administración"
+      onClick={() => setVista("administracion")}
+      style={{
+        width: "100%", minHeight: 44, borderRadius: 9, border: "none", cursor: "pointer",
+        display: "flex", alignItems: "center", gap: 10, padding: "8px 10px",
+        backgroundColor: vista === "administracion" ? RED : "transparent",
+        color: vista === "administracion" ? "#fff" : "#D8E0EC", textAlign: "left",
+      }}
+    >
+      <Users size={18} />
+      <span style={{ fontSize: 12.5, fontWeight: 600 }}>Administración</span>
+    </button>
+  )}
+
   {/* SEPARADOR */}
   <div
     style={{
@@ -1241,6 +1257,8 @@ function renderVista(vista, label, datosRecuperados, limpiarRecuperados, abrirPr
 
     case "auditoria":
       return <AuditoriaScreen sesion={sesion} />;
+    case "administracion":
+      return <AdministracionScreen sesion={sesion} />;
     case "historial":
     return <HistorialScreen sesion={sesion} />;  
     case "clientes":
@@ -6633,6 +6651,270 @@ function HistorialScreen({ sesion }) {
   );
 }
 
+// ===== Administración de usuarios (solo admin) =====
+const ADMIN_URL = "https://n8n-n8n.vhtza8.easypanel.host/webhook/administracion";
+async function administracionN8N(token, accion, datos = {}) {
+  try {
+    const r = await fetch(ADMIN_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, accion, ...datos }) });
+    let d = null;
+    try { d = await r.json(); } catch {}
+    if (!r.ok) return { ok: false, error: (d && d.error) || `Error ${r.status}` };
+    return { ok: true, datos: d };
+  } catch {
+    return { ok: false, error: "No hay conexión con el servidor." };
+  }
+}
+function generarContrasena(n = 12) {
+  const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const a = new Uint32Array(n);
+  window.crypto.getRandomValues(a);
+  return Array.from(a, (x) => c[x % c.length]).join("");
+}
+const ROLES_UI = {
+  admin: { label: "Admin", fg: "#fff", bg: NAVY },
+  territorial: { label: "Territorial", fg: "#0F3D63", bg: "#DCEBFA" },
+  comercial: { label: "Comercial", fg: "#3E5478", bg: "#EEF1F6" },
+};
+ 
+function CampoContrasena({ valor, setValor, repetir, setRepetir }) {
+  const [ver, setVer] = useState(false);
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 6 }}>
+        <input style={{ ...inputStyle, flex: 1, fontFamily: ver ? "monospace" : undefined }} type={ver ? "text" : "password"} placeholder="Contraseña (mínimo 8 caracteres)" value={valor}
+          onChange={(e) => setValor(e.target.value)} autoComplete="new-password" />
+        <button onClick={() => { const p = generarContrasena(); setValor(p); setRepetir(p); setVer(true); }} style={{ ...btn("#fff", NAVY, HAIR), fontSize: 12, whiteSpace: "nowrap" }}>Generar</button>
+      </div>
+      <input style={{ ...inputStyle, marginTop: 6, fontFamily: ver ? "monospace" : undefined }} type={ver ? "text" : "password"} placeholder="Repite la contraseña" value={repetir}
+        onChange={(e) => setRepetir(e.target.value)} autoComplete="new-password" />
+      <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: MUTE, marginTop: 6 }}>
+        <input type="checkbox" checked={ver} onChange={(e) => setVer(e.target.checked)} /> Mostrar contraseña
+      </label>
+    </div>
+  );
+}
+function errorContrasena(p, r) {
+  if (p.length < 8) return "La contraseña debe tener al menos 8 caracteres.";
+  if (p !== r) return "Las dos contraseñas no coinciden.";
+  return "";
+}
+ 
+function VentanaAdmin({ titulo, children, onCerrar, ancho = 440 }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,37,61,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }} onClick={onCerrar}>
+      <div style={{ backgroundColor: "#fff", borderRadius: 14, padding: 22, width: ancho, maxWidth: "92vw", boxShadow: "0 20px 50px rgba(0,0,0,0.25)" }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ fontSize: 16, fontWeight: 700, color: NAVY, marginBottom: 14 }}>{titulo}</div>
+        {children}
+      </div>
+    </div>
+  );
+}
+ 
+function AdministracionScreen({ sesion }) {
+  const [usuarios, setUsuarios] = useState([]);
+  const [oficinas, setOficinas] = useState([]);
+  const [territoriales, setTerritoriales] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [busca, setBusca] = useState("");
+  const [verBajas, setVerBajas] = useState(false);
+  const [ventana, setVentana] = useState(null); // {tipo: alta|contrasena|baja|resultado, u, ...}
+  const [enviando, setEnviando] = useState(false);
+  const [errVentana, setErrVentana] = useState("");
+  const [form, setForm] = useState({ nombre: "", rol: "comercial", oficina_id: "", territorial_id: "", pass: "", pass2: "" });
+  const [copiado, setCopiado] = useState(false);
+ 
+  const cargar = async () => {
+    setCargando(true);
+    const r = await administracionN8N(sesion?.token, "listar");
+    if (r.ok) {
+      setUsuarios(r.datos?.usuarios || []);
+      setOficinas(r.datos?.oficinas || []);
+      setTerritoriales(r.datos?.territoriales || []);
+      setError("");
+    } else setError(r.error);
+    setCargando(false);
+  };
+  useEffect(() => { cargar(); }, []);
+ 
+  const abrir = (tipo, u) => {
+    setErrVentana(""); setCopiado(false);
+    setForm({ nombre: "", rol: "comercial", oficina_id: "", territorial_id: "", pass: "", pass2: "" });
+    setVentana({ tipo, u });
+  };
+  const ejecutar = async (accion, datos, resultado) => {
+    setEnviando(true); setErrVentana("");
+    const r = await administracionN8N(sesion?.token, accion, datos);
+    setEnviando(false);
+    if (!r.ok) { setErrVentana(r.error); return; }
+    await cargar();
+    if (resultado) setVentana(resultado);
+    else {
+      setVentana(null);
+      window.dispatchEvent(new CustomEvent("lasautt-aviso", { detail: { texto: "Hecho." } }));
+    }
+  };
+ 
+  const q = sinTildes(busca.trim());
+  const lista = usuarios
+    .filter((u) => verBajas || u.activo)
+    .filter((u) => !q || sinTildes(`${u.nombre_usuario} ${u.oficina || ""} ${u.territorial || ""} ${u.rol}`).includes(q));
+  const nBajas = usuarios.filter((u) => !u.activo).length;
+  const nBloq = usuarios.filter((u) => u.activo && u.bloqueado).length;
+  const th = { textAlign: "left", padding: "10px 12px", fontSize: 11.5, color: STEEL, borderBottom: `1px solid ${HAIR}`, whiteSpace: "nowrap" };
+  const td = { padding: "10px 12px", fontSize: 12.5, color: NAVY, borderBottom: `1px solid ${HAIR}`, verticalAlign: "middle" };
+  const accionBtn = (color) => ({ background: "none", border: `1px solid ${HAIR}`, borderRadius: 7, padding: "5px 9px", fontSize: 11.5, color, cursor: "pointer", whiteSpace: "nowrap", backgroundColor: "#fff" });
+  const etiqueta = { fontSize: 11.5, fontWeight: 600, color: STEEL, margin: "10px 0 4px" };
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+ 
+  const validarAlta = () => {
+    if (!form.nombre.trim()) return "Escribe el nombre de usuario.";
+    if (usuarios.some((u) => u.nombre_usuario.toLowerCase() === form.nombre.trim().toLowerCase())) return "Ya existe un usuario con ese nombre.";
+    if (form.rol === "comercial" && !form.oficina_id) return "Elige la oficina del comercial.";
+    if (form.rol === "territorial" && !form.territorial_id) return "Elige la territorial.";
+    return errorContrasena(form.pass, form.pass2);
+  };
+ 
+  return (
+    <div style={{ padding: 24, overflowY: "auto", height: "100vh" }}>
+      <div style={{ maxWidth: 1000 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+          <div style={{ fontSize: 17, fontWeight: 700, color: NAVY }}>Administración de usuarios</div>
+          <button onClick={() => abrir("alta")} style={{ ...btn(NAVY, "#fff", NAVY), marginLeft: "auto" }}><Plus size={14} /> Nuevo usuario</button>
+        </div>
+        <div style={{ fontSize: 12.5, color: MUTE, marginBottom: 14 }}>
+          {usuarios.filter((u) => u.activo).length} activos{nBajas ? ` · ${nBajas} de baja` : ""}{nBloq ? ` · ` : ""}{nBloq ? <b style={{ color: "#C0362C" }}>{nBloq} bloqueado{nBloq > 1 ? "s" : ""}</b> : null}
+          {" · "}Cada acción queda registrada en Auditoría.
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+          <input style={{ ...inputStyle, maxWidth: 320 }} placeholder="Buscar por usuario, oficina o rol…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, color: STEEL }}>
+            <input type="checkbox" checked={verBajas} onChange={(e) => setVerBajas(e.target.checked)} /> Mostrar usuarios de baja
+          </label>
+        </div>
+        {error && <div style={{ color: "#C0362C", fontSize: 13, marginBottom: 10 }}>{error}</div>}
+        {cargando ? <div style={{ color: MUTE }}>Cargando...</div> : (
+          <div style={{ backgroundColor: "#fff", border: `1px solid ${HAIR}`, borderRadius: 14, overflow: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead><tr><th style={th}>Usuario</th><th style={th}>Rol</th><th style={th}>Oficina / Territorial</th><th style={th}>Estado</th><th style={{ ...th, textAlign: "right" }}>Acciones</th></tr></thead>
+              <tbody>
+                {lista.map((u) => {
+                  const ru = ROLES_UI[u.rol] || ROLES_UI.comercial;
+                  const yo = u.nombre_usuario === sesion?.nombre_usuario;
+                  return (
+                    <tr key={u.id} style={{ opacity: u.activo ? 1 : 0.6 }}>
+                      <td style={{ ...td, fontWeight: 600 }}>{u.nombre_usuario}{yo && <span style={{ fontWeight: 400, color: MUTE }}> (tú)</span>}</td>
+                      <td style={td}><span style={{ fontSize: 11, fontWeight: 700, color: ru.fg, backgroundColor: ru.bg, borderRadius: 999, padding: "3px 9px" }}>{ru.label}</span></td>
+                      <td style={{ ...td, color: STEEL }}>{u.rol === "comercial" ? (u.oficina || "—") : u.rol === "territorial" ? (u.territorial || "—") : "Todas"}</td>
+                      <td style={td}>
+                        {!u.activo ? <span style={{ color: MUTE }}>De baja{u.baja_en ? ` desde ${formatFecha(u.baja_en)}` : ""}</span>
+                          : u.bloqueado ? <span style={{ color: "#C0362C", fontWeight: 600 }}>🔒 Bloqueado (intentos fallidos)</span>
+                          : <span style={{ color: GREEN, fontWeight: 600 }}>● Activo</span>}
+                      </td>
+                      <td style={{ ...td, textAlign: "right" }}>
+                        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                          {u.activo && u.bloqueado && <button style={accionBtn("#C0362C")} onClick={() => ejecutar("desbloquear", { usuario_id: u.id })}>Desbloquear</button>}
+                          {u.activo && <button style={accionBtn(NAVY)} onClick={() => abrir("contrasena", u)}>Cambiar contraseña</button>}
+                          {u.activo && !yo && <button style={accionBtn("#C0362C")} onClick={() => abrir("baja", u)}>Dar de baja</button>}
+                          {!u.activo && <button style={accionBtn(GREEN)} onClick={() => ejecutar("reactivar", { usuario_id: u.id })}>Reactivar</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!lista.length && <tr><td colSpan={5} style={{ ...td, color: MUTE, textAlign: "center" }}>No hay usuarios que coincidan.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+ 
+      {ventana?.tipo === "alta" && (
+        <VentanaAdmin titulo="Nuevo usuario" onCerrar={() => setVentana(null)}>
+          <div style={etiqueta}>Nombre de usuario (con el que entrará)</div>
+          <input style={inputStyle} value={form.nombre} onChange={(e) => set("nombre", e.target.value)} autoComplete="off" />
+          <div style={etiqueta}>Rol</div>
+          <select style={inputStyle} value={form.rol} onChange={(e) => set("rol", e.target.value)}>
+            <option value="comercial">Comercial (solo sus presupuestos, en su oficina)</option>
+            <option value="territorial">Territorial (las oficinas de su territorial)</option>
+            <option value="admin">Admin (todo)</option>
+          </select>
+          {form.rol === "comercial" && (<>
+            <div style={etiqueta}>Oficina</div>
+            <select style={inputStyle} value={form.oficina_id} onChange={(e) => set("oficina_id", e.target.value)}>
+              <option value="">Elige la oficina…</option>
+              {oficinas.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
+            </select>
+          </>)}
+          {form.rol === "territorial" && (<>
+            <div style={etiqueta}>Territorial</div>
+            <select style={inputStyle} value={form.territorial_id} onChange={(e) => set("territorial_id", e.target.value)}>
+              <option value="">Elige la territorial…</option>
+              {territoriales.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+            </select>
+          </>)}
+          <div style={etiqueta}>Contraseña inicial</div>
+          <CampoContrasena valor={form.pass} setValor={(v) => set("pass", v)} repetir={form.pass2} setRepetir={(v) => set("pass2", v)} />
+          {errVentana && <div style={{ color: "#C0362C", fontSize: 12.5, marginTop: 10 }}>{errVentana}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+            <button onClick={() => setVentana(null)} style={btn("#fff", STEEL, HAIR)}>Cancelar</button>
+            <button disabled={enviando} onClick={() => {
+              const e = validarAlta(); if (e) { setErrVentana(e); return; }
+              ejecutar("alta", { nombre_usuario: form.nombre.trim(), rol: form.rol, oficina_id: form.rol === "comercial" ? Number(form.oficina_id) : null, territorial_id: form.rol === "territorial" ? Number(form.territorial_id) : null, contrasena: form.pass },
+                { tipo: "resultado", titulo: "Usuario creado", nombre: form.nombre.trim(), pass: form.pass });
+            }} style={btn(NAVY, "#fff", NAVY)}>{enviando ? "Guardando..." : "Crear usuario"}</button>
+          </div>
+        </VentanaAdmin>
+      )}
+ 
+      {ventana?.tipo === "contrasena" && (
+        <VentanaAdmin titulo={`Cambiar contraseña de ${ventana.u.nombre_usuario}`} onCerrar={() => setVentana(null)}>
+          <div style={{ fontSize: 12.5, color: MUTE, marginBottom: 8 }}>Al cambiarla se cierran sus sesiones abiertas: tendrá que entrar con la nueva.</div>
+          <CampoContrasena valor={form.pass} setValor={(v) => set("pass", v)} repetir={form.pass2} setRepetir={(v) => set("pass2", v)} />
+          {errVentana && <div style={{ color: "#C0362C", fontSize: 12.5, marginTop: 10 }}>{errVentana}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+            <button onClick={() => setVentana(null)} style={btn("#fff", STEEL, HAIR)}>Cancelar</button>
+            <button disabled={enviando} onClick={() => {
+              const e = errorContrasena(form.pass, form.pass2); if (e) { setErrVentana(e); return; }
+              ejecutar("contrasena", { usuario_id: ventana.u.id, contrasena: form.pass }, { tipo: "resultado", titulo: "Contraseña cambiada", nombre: ventana.u.nombre_usuario, pass: form.pass });
+            }} style={btn(NAVY, "#fff", NAVY)}>{enviando ? "Guardando..." : "Cambiar contraseña"}</button>
+          </div>
+        </VentanaAdmin>
+      )}
+ 
+      {ventana?.tipo === "baja" && (
+        <VentanaAdmin titulo={`Dar de baja a ${ventana.u.nombre_usuario}`} onCerrar={() => setVentana(null)}>
+          <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5 }}>
+            No podrá entrar y se cerrarán sus sesiones. <b>Sus presupuestos se conservan</b> y siguen viéndose en la Base de datos. Podrás reactivarlo cuando quieras.
+          </div>
+          {errVentana && <div style={{ color: "#C0362C", fontSize: 12.5, marginTop: 10 }}>{errVentana}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+            <button onClick={() => setVentana(null)} style={btn("#fff", STEEL, HAIR)}>Cancelar</button>
+            <button disabled={enviando} onClick={() => ejecutar("baja", { usuario_id: ventana.u.id })} style={btn("#C0362C", "#fff", "#C0362C")}>{enviando ? "..." : "Dar de baja"}</button>
+          </div>
+        </VentanaAdmin>
+      )}
+ 
+      {ventana?.tipo === "resultado" && (
+        <VentanaAdmin titulo={ventana.titulo} onCerrar={() => setVentana(null)}>
+          <div style={{ fontSize: 13, color: NAVY }}>Usuario: <b>{ventana.nombre}</b></div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, padding: "10px 12px", backgroundColor: "#F1F4F8", borderRadius: 8 }}>
+            <code style={{ fontSize: 16, fontWeight: 700, color: NAVY, flex: 1, letterSpacing: 1 }}>{ventana.pass}</code>
+            <button onClick={() => { navigator.clipboard?.writeText(ventana.pass).then(() => setCopiado(true)).catch(() => {}); }} style={btn("#fff", NAVY, HAIR)}>{copiado ? "Copiada ✓" : "Copiar"}</button>
+          </div>
+          <div style={{ fontSize: 12, color: "#8a4b00", backgroundColor: "#FFF4E0", borderRadius: 6, padding: "8px 10px", marginTop: 10, lineHeight: 1.45 }}>
+            Es la única vez que se muestra: no se guarda en ningún sitio legible. Pásasela al usuario por un canal privado (en persona o por teléfono), no por el mismo email que el nombre de usuario.
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+            <button onClick={() => setVentana(null)} style={btn(NAVY, "#fff", NAVY)}>Entendido</button>
+          </div>
+        </VentanaAdmin>
+      )}
+    </div>
+  );
+}
+
+
 function AuditoriaScreen({ sesion }) {
   const [registros, setRegistros] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -6682,7 +6964,7 @@ function AuditoriaScreen({ sesion }) {
                 {lista.map((r) => (
                 <tr key={r.id}>
                   <td style={td}>{formatFecha(r.fecha)}</td>
-                  <td style={td}>{r.empresa || r.nombre || `Presupuesto nº ${r.presupuesto_id} (borrado definitivamente)`}</td>
+                  <td style={td}>{r.empresa || r.nombre || (r.presupuesto_id ? `Presupuesto nº ${r.presupuesto_id} (borrado definitivamente)` : "Usuarios")}</td>
                   <td style={td}>{r.estado_anterior || "—"}</td>
                   <td style={{ ...td, fontWeight: 600, color: r.estado_nuevo === "eliminado" ? "#C0362C" : undefined }}>{r.estado_nuevo}</td>
                   <td style={td}>{r.usuario}</td>
