@@ -891,7 +891,7 @@ function AvisoSesion({ sesion, onLogout }) {
 }
 
 function SuiteLasautt({ sesion, onLogout }) {
-  const [vista, setVista] = useState("autonomo-sin");
+  const [vista, setVista] = useState("clientes");
   const [menuAbierto, setMenuAbierto] = useState(false);
   useEffect(() => { setMenuAbierto(false); }, [vista]);
   const [gruposAbiertos, setGruposAbiertos] =
@@ -1392,6 +1392,62 @@ const PREST_FIJOS = [
   "Honorarios no incluido IVA",
 ];
 
+// Textos de prestaciones que cambiaron: si estaban quitados en un presupuesto antiguo, siguen quitados
+const MIGRA_PREST = {
+  "Elaboración y presentación de las declaraciones tributarias (Impuesto sobre el Valor Añadido (trimestral y resumen anual), Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual), Delcaraciones recapitulativas de Operaciones Intracomunitarias, Declaración Anual de Operaciones con terceros, Elaboración del cáclculo del Impuesto sobre Sociedades y pagos fraccionados, Preparación y presentación de dicho impuesto en formato oficial).": ["Elaboración y presentación de las siguientes declaraciones tributarias, según proceda:"],
+  "Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.": ["Cálculo y presentación de los pagos fraccionados del IRPF (trimestral)."],
+  "Preparación y presentación de dicho Impuesto en el formato oficial.": ["Elaboración y presentación de la Declaración Anual de la Renta (IRPF) del titular de la actividad."],
+  "Reunión anual para la planificación del cierre definitivo contable y discal de la sociedad.": ["Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad.", "Reunión anual para la planificación del cierre definitivo contable y fiscal del ejercicio."],
+  "Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad.": ["Reunión anual para la planificación del cierre definitivo contable y fiscal del ejercicio."],
+  "Atención por escrito a los requerimientos tributarios recibidos por la sociedad.": ["Atención por escrito a los requerimientos tributarios recibidos por el cliente."],
+  "Asesoramiento frente a inspecciones fiscales y consultas fiscales.": ["Asesoramiento frente a inspecciones fiscales."],
+  "Consultas fiscales": ["Consultas fiscales."],
+  "Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.": ["Elaboración de los Libros Registro de Facturas Emitidas y Recibidas o Registros de IVA."],
+  "Gestión y tramitación de aplazamientos tributarios hasta 50.000€.": ["Gestión y tramitación de aplazamientos tributarios hasta 50.000 €."],
+  "Diseño,control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones.": ["Diseño, control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones."],
+};
+function migrarOcultas(arr) {
+  const out = [...arr];
+  arr.forEach((x) => (MIGRA_PREST[x] || []).forEach((n) => { if (!out.includes(n)) out.push(n); }));
+  return out;
+}
+
+// Lista de prestaciones con buscador (no distingue mayúsculas ni tildes)
+const sinTildes = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function ListaPrestaciones({ registro, ocultas, setOcultas }) {
+  const [busca, setBusca] = useState("");
+  const q = sinTildes(busca.trim());
+  const lista = q ? registro.filter((t) => sinTildes(t).includes(q)) : registro;
+  return (
+    <>
+      {registro.length > 0 && (
+        <div style={{ position: "relative", margin: "6px 0 4px" }}>
+          <input style={{ ...inputStyle, paddingRight: 30 }} placeholder="Buscar prestación…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          {busca && (
+            <button onClick={() => setBusca("")} title="Borrar búsqueda" style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: MUTE, fontSize: 14 }}>✕</button>
+          )}
+        </div>
+      )}
+      {q && (
+        <div style={{ fontSize: 11, color: MUTE, margin: "2px 0 4px" }}>
+          {lista.length ? `${lista.length} de ${registro.length} prestaciones` : `Ninguna prestación contiene «${busca.trim()}»`}
+        </div>
+      )}
+      {lista.map((t) => {
+              const oculto = ocultas.includes(t);
+              return (
+                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
+                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
+                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
+                    {oculto ? "Restaurar" : "Quitar"}
+                  </button>
+                </div>
+              );
+            })}
+    </>
+  );
+}
+
 function Li({ children }) {
   const ctx = React.useContext(PrestCtx);
   const clave = textoLi(children);
@@ -1527,6 +1583,7 @@ function PlantillaFiscalSimple(props) {
 }
 
 function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
+  const esAutonomo = String(modeloId || "").startsWith("autonomo");
   const [cliente, setCliente] = useState({ nombre: "", dni: "", direccion: "", cp: "", poblacion: "", email: "", telefono: "", oficina: "", fecha: todayDMY() });
   const [oficinasDisponibles, setOficinasDisponibles] = useState([]);
 
@@ -1545,7 +1602,7 @@ function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiar
     if (d.serviciosExtra) setServiciosExtra(d.serviciosExtra);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
-    if (d.prestOcultas) setOcultas(d.prestOcultas);
+    if (d.prestOcultas) setOcultas(migrarOcultas(d.prestOcultas));
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -1717,17 +1774,7 @@ function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiar
           <div style={cardStyle}>
             <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
             {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
-            {registro.map((t) => {
-              const oculto = ocultas.includes(t);
-              return (
-                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
-                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
-                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
-                    {oculto ? "Restaurar" : "Quitar"}
-                  </button>
-                </div>
-              );
-            })}
+            <ListaPrestaciones registro={registro} ocultas={ocultas} setOcultas={setOcultas} />
           </div>
 
           <div style={cardStyle}>
@@ -1816,15 +1863,24 @@ function PlantillaFiscalSimpleInner({ label, modeloId, datosRecuperados, limpiar
                   <Li>Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual).</Li>
                   <Li>Declaraciones recapitulativas de Operaciones Intracomunitarias.</Li>
                   <Li>Declaración anual de Operaciones con Terceros.</Li>
-                  <Li>Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.</Li>
-                  <Li>Preparación y presentación de dicho Impuesto en el formato oficial.</Li>
+                  {esAutonomo ? (
+                    <>
+                      <Li>Cálculo y presentación de los pagos fraccionados del IRPF (trimestral).</Li>
+                      <Li>Elaboración y presentación de la Declaración Anual de la Renta (IRPF) del titular de la actividad.</Li>
+                    </>
+                  ) : (
+                    <>
+                      <Li>Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.</Li>
+                      <Li>Preparación y presentación de dicho Impuesto en el formato oficial.</Li>
+                    </>
+                  )}
                 </ul>
               </Li>
-              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</Li>
-              <Li>Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad.</Li>
+              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas o Registros de IVA.</Li>
+              <Li>{esAutonomo ? "Reunión anual para la planificación del cierre definitivo contable y fiscal del ejercicio." : "Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad."}</Li>
               <Li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</Li>
               <Li>Gestión y tramitación de aplazamientos tributarios hasta 50.000 €.</Li>
-              <Li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</Li>
+              <Li>{esAutonomo ? "Atención por escrito a los requerimientos tributarios recibidos por el cliente." : "Atención por escrito a los requerimientos tributarios recibidos por la sociedad."}</Li>
               <Li>Asesoramiento frente a inspecciones fiscales.</Li>
               <Li>Consultas fiscales.</Li>
               <Li>Verificación del cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</Li>
@@ -2064,7 +2120,36 @@ function detalleLineaGrupo(l) {
   return cant !== 1 ? base : "";
 }
 
-function GrupoEditor({ empresas, setEmpresas }) {
+// --- Grupo (cálculo nuevo): desglose laboral por empresa ---
+const esLineaLaboral = (l) => (l.concepto || "").includes("(*)");
+function lineaLaboralEmp(e) { return e.lineas.find(esLineaLaboral); }
+function totalDesgloseEmp(e) { return (e.desglose || []).reduce((s, l) => s + (l.ocultarImporte ? 0 : importeLinea(l)), 0); }
+function esLabConDesglose(e, l) { const lab = lineaLaboralEmp(e); return !!lab && lab.id === l.id && (e.desglose || []).length > 0; }
+function importeLineaGrupoN(e, l) { return esLabConDesglose(e, l) ? totalDesgloseEmp(e) : importeLineaGrupo(l); }
+function sumaGrupoN(empresas, tarifa) {
+  return empresas.reduce((s, e) => s + e.lineas.reduce((s2, l) => {
+    if ((l.tarifa || "mensual") !== tarifa) return s2;
+    if (l.ocultarImporte && !esLabConDesglose(e, l)) return s2;
+    return s2 + importeLineaGrupoN(e, l);
+  }, 0), 0);
+}
+function ahorroEmp(e, tarifa) {
+  return e.lineas.reduce((s, l) => {
+    if ((l.tarifa || "mensual") !== tarifa) return s;
+    if (esLabConDesglose(e, l)) return s + (e.desglose || []).reduce((s2, d) => s2 + (d.ocultarImporte ? 0 : brutoLinea(d) - importeLinea(d)), 0);
+    return s + (l.ocultarImporte ? 0 : brutoLinea(l) - importeLineaGrupo(l));
+  }, 0);
+}
+function desgloseInicialEmp() {
+  return [
+    { id: uid(), concepto: "Cuota de Empresa (1ª Nómina)", cantidad: 1, precioMes: 0 },
+    { id: uid(), concepto: "Precio por Nómina", cantidad: 1, precioMes: 0 },
+  ];
+}
+const VERDE_AHORRO = "#1E7B46";
+ 
+function GrupoEditor({ empresas, setEmpresas, nuevo }) {
+  const setDes = (eid, did, patch) => setEmpresas((prev) => prev.map((e) => (e.id === eid ? { ...e, desglose: (e.desglose || []).map((d) => (d.id === did ? { ...d, ...patch } : d)) } : e)));
   const setEmp = (eid, fn) => setEmpresas((prev) => prev.map((e) => (e.id === eid ? fn(e) : e)));
   const setLin = (eid, lid, patch) => setEmp(eid, (e) => ({ ...e, lineas: e.lineas.map((l) => (l.id === lid ? { ...l, ...patch } : l)) }));
   const btnMini = (activo) => ({ ...btn("#fff", activo ? RED : STEEL, HAIR), fontSize: 11, padding: "4px 8px" });
@@ -2088,6 +2173,9 @@ function GrupoEditor({ empresas, setEmpresas }) {
               </select>
               <input style={inputStyle} placeholder="Concepto (escríbelo o edítalo)" value={l.concepto}
                 onChange={(ev) => setLin(e.id, l.id, { concepto: ev.target.value })} />
+                {nuevo && esLabConDesglose(e, l) ? (
+                <div style={{ fontSize: 11.5, color: MUTE }}>Importe = total del desglose de esta empresa (más abajo)</div>
+              ) : (
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <input style={{ ...inputStyle, width: 55 }} type="number" title="Cantidad" placeholder="Cant." value={l.cantidad}
                   onChange={(ev) => setLin(e.id, l.id, { cantidad: ev.target.value })} />
@@ -2098,6 +2186,7 @@ function GrupoEditor({ empresas, setEmpresas }) {
                   onChange={(ev) => setLin(e.id, l.id, { dto: ev.target.value })} />
                 <span style={{ fontSize: 12, color: MUTE }}>%</span>
               </div>
+              )}
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <select style={{ ...inputStyle, width: 110 }} value={l.tarifa || "mensual"}
                   onChange={(ev) => setLin(e.id, l.id, { tarifa: ev.target.value })}>
@@ -2105,7 +2194,7 @@ function GrupoEditor({ empresas, setEmpresas }) {
                   <option value="anual">Anual</option>
                 </select>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: NAVY, flex: 1, textAlign: "right" }}>
-                  {l.ocultarImporte ? "—" : eur(importeLineaGrupo(l))}
+                  {l.ocultarImporte ? "—" : eur(nuevo ? importeLineaGrupoN(e, l) : importeLineaGrupo(l))}
                 </span>
                 <button onClick={() => setEmp(e.id, (x) => ({ ...x, lineas: x.lineas.filter((y) => y.id !== l.id) }))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                   <Trash2 size={15} />
@@ -2121,6 +2210,45 @@ function GrupoEditor({ empresas, setEmpresas }) {
               </div>
             </div>
           ))}
+          {nuevo && (
+            <div style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "#F1F4F8" }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: NAVY }}>(*) Desglose Tarifa Servicio Laboral de esta empresa</div>
+              {!lineaLaboralEmp(e) && !(e.desglose || []).length ? (
+                <button onClick={() => setEmp(e.id, (x) => ({ ...x, lineas: [nuevaLineaGrupo("Servicio Laboral Integral Gestión y Asesoramiento (*)"), ...x.lineas], desglose: desgloseInicialEmp() }))} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 8, fontSize: 12 }}>
+                  <Plus size={14} /> Añadir servicio laboral con desglose
+                </button>
+              ) : (
+                <>
+                  {(e.desglose || []).map((d) => (
+                    <div key={d.id} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, paddingTop: 8, borderTop: `1px dashed ${HAIR}` }}>
+                      <input style={inputStyle} placeholder="Concepto" value={d.concepto} onChange={(ev) => setDes(e.id, d.id, { concepto: ev.target.value })} />
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input style={{ ...inputStyle, width: 55 }} type="number" title="Cantidad" placeholder="Cant." value={d.cantidad} onChange={(ev) => setDes(e.id, d.id, { cantidad: ev.target.value })} />
+                        <span style={{ fontSize: 12, color: MUTE }}>x</span>
+                        <input style={{ ...inputStyle, width: 75 }} type="number" title="Precio" placeholder="€/mes" value={d.precioMes} onChange={(ev) => setDes(e.id, d.id, { precioMes: ev.target.value })} />
+                        <input style={{ ...inputStyle, width: 52, textAlign: "right" }} type="text" inputMode="decimal" title="Descuento %" placeholder="Dto." value={d.dto || ""} onChange={(ev) => setDes(e.id, d.id, { dto: ev.target.value })} />
+                        <span style={{ fontSize: 12, color: MUTE }}>%</span>
+                        <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>{d.ocultarImporte ? "—" : eur(importeLinea(d))}</span>
+                        <button onClick={() => setEmp(e.id, (x) => ({ ...x, desglose: (x.desglose || []).filter((y) => y.id !== d.id) }))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button onClick={() => setDes(e.id, d.id, { ocultarConcepto: !d.ocultarConcepto })} style={btnMini(d.ocultarConcepto)}>{d.ocultarConcepto ? "Mostrar concepto" : "Ocultar concepto"}</button>
+                        <button onClick={() => setDes(e.id, d.id, { ocultarImporte: !d.ocultarImporte })} style={btnMini(d.ocultarImporte)}>{d.ocultarImporte ? "Mostrar importe" : "Ocultar importe"}</button>
+                      </div>
+                    </div>
+                  ))}
+                  <button onClick={() => setEmp(e.id, (x) => ({ ...x, desglose: [...(x.desglose || []), { id: uid(), concepto: "", cantidad: 1, precioMes: 0 }] }))} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 8, fontSize: 12 }}>
+                    <Plus size={14} /> Añadir línea al desglose
+                  </button>
+                  {!lineaLaboralEmp(e) && (
+                    <div style={{ fontSize: 11, color: "#8a4b00", marginTop: 6 }}>Añade la línea "Servicio Laboral Integral Gestión y Asesoramiento (*)" a esta empresa para que el desglose salga en el PDF.</div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <button onClick={() => setEmp(e.id, (x) => ({ ...x, lineas: [...x.lineas, nuevaLineaGrupo()] }))} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 10 }}>
             <Plus size={14} /> Añadir línea
           </button>
@@ -2130,13 +2258,13 @@ function GrupoEditor({ empresas, setEmpresas }) {
         <Plus size={14} /> Añadir empresa al grupo
       </button>
       <div style={{ fontSize: 12, color: MUTE, marginTop: 12 }}>
-        Mensual: <b style={{ color: NAVY }}>{eur(sumaGrupo(empresas, "mensual"))}</b> · Anual (no se suma al total): <b style={{ color: NAVY }}>{eur(sumaGrupo(empresas, "anual"))}</b>
+        Mensual: <b style={{ color: NAVY }}>{eur((nuevo ? sumaGrupoN : sumaGrupo)(empresas, "mensual"))}</b> · Anual (no se suma al total): <b style={{ color: NAVY }}>{eur((nuevo ? sumaGrupoN : sumaGrupo)(empresas, "anual"))}</b>
       </div>
     </div>
   );
 }
 
-function HonorariosGrupo({ empresas, mostrarTotal, total }) {
+function HonorariosGrupo({ empresas, mostrarTotal, total, nuevo, ahorroTotal }) {
   const bloques = [["mensual", "TARIFA MENSUAL"], ["anual", "TARIFA ANUAL"]];
   return (
     <div>
@@ -2156,19 +2284,59 @@ function HonorariosGrupo({ empresas, mostrarTotal, total }) {
                       <td colSpan={2} style={{ padding: "8px 0 3px", fontWeight: 700, fontStyle: "italic" }}>{e.nombre || "Empresa"}</td>
                       <td style={{ textAlign: "right", padding: "8px 0 3px", fontSize: 11 }}>IMPORTE</td>
                     </tr>
-                    {e.ls.map((l) => (
+                    {!nuevo && e.ls.map((l) => (
                       <tr key={l.id} style={{ borderBottom: `1px solid ${HAIR}` }}>
                         <td style={{ padding: "5px 0" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
                         <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : detalleLineaGrupo(l)}</td>
                         <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{l.ocultarImporte ? "" : eur(importeLineaGrupo(l))}</td>
                       </tr>
                     ))}
+                    {nuevo && e.ls.map((l) => {
+                      const lab = esLabConDesglose(e, l);
+                      const dto = lab ? 0 : Number(l.dto) || 0;
+                      const bruto = brutoLinea(l);
+                      const neto = importeLineaGrupoN(e, l);
+                      return (
+                        <React.Fragment key={l.id}>
+                          <tr style={{ borderBottom: `1px solid ${HAIR}` }}>
+                            <td style={{ padding: "5px 0", verticalAlign: "top" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                            <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555", verticalAlign: "top", paddingTop: 5 }}>
+                              {l.ocultarImporte || lab ? "" : (
+                                <>
+                                  {`${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}
+                                  {dto > 0 && <div style={{ color: VERDE_AHORRO, fontSize: 11, fontWeight: 600, marginTop: 2 }}>Descuento {dto}%: −{eur(bruto - neto)}</div>}
+                                </>
+                              )}
+                            </td>
+                            <td style={{ textAlign: "right", fontWeight: 700, whiteSpace: "nowrap", verticalAlign: "top", paddingTop: 5 }}>
+                              {l.ocultarImporte ? "" : dto > 0 ? (
+                                <>
+                                  <div style={{ textDecoration: "line-through", color: "#888", fontSize: 11, fontWeight: 400 }}>{eur(bruto)}</div>
+                                  <div>{eur(neto)}</div>
+                                </>
+                              ) : eur(neto)}
+                            </td>
+                          </tr>
+                          {lab && <FilasDesglose lineas={e.desglose} />}
+                        </React.Fragment>
+                      );
+                    })}
+                    {nuevo && ahorroEmp(e, tarifa) > 0 && (
+                      <tr>
+                        <td colSpan={3} style={{ textAlign: "right", padding: "3px 0 2px", fontSize: 11, color: VERDE_AHORRO, fontWeight: 600 }}>Ahorro {e.nombre || "empresa"}: {eur(ahorroEmp(e, tarifa))}</td>
+                      </tr>
+                    )}
                   </React.Fragment>
                 ))}
                 {tarifa === "mensual" && mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
                     <td colSpan={2} style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
+                  </tr>
+                )}
+                {tarifa === "mensual" && mostrarTotal && nuevo && ahorroTotal > 0 && (
+                  <tr>
+                    <td colSpan={3} style={{ textAlign: "right", padding: "2px 0 0", fontSize: 11.5, color: VERDE_AHORRO, fontWeight: 700 }}>Ahorro total por descuentos aplicados: {eur(ahorroTotal)}</td>
                   </tr>
                 )}
               </tbody>
@@ -2180,6 +2348,54 @@ function HonorariosGrupo({ empresas, mostrarTotal, total }) {
   );
 }
 
+// ===== Desglose Tarifa Servicio Laboral con descuento por línea =====
+function brutoLinea(l) {
+  return (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0);
+}
+function importeLinea(l) {
+  return brutoLinea(l) * (1 - (Number(l.dto) || 0) / 100);
+}
+function FilasDesglose({ lineas }) {
+  const fondo = { backgroundColor: "#F1F4F8" };
+  return (
+    <>
+      <tr style={fondo}>
+        <td colSpan={3} style={{ padding: "8px 8px 4px", fontSize: 11.5, fontWeight: 700, color: RED }}>(*) Desglose Tarifa Servicio Laboral:</td>
+      </tr>
+      {lineas.map((l) => {
+        const dto = Number(l.dto) || 0;
+        const bruto = brutoLinea(l);
+        const neto = importeLinea(l);
+        return (
+          <tr key={l.id} style={fondo}>
+            <td style={{ padding: "6px 8px 6px 18px", verticalAlign: "top" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+            <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555", verticalAlign: "top" }}>
+              {l.ocultarImporte ? "" : (
+                <>
+                  {`${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}
+                  {dto > 0 && <div style={{ color: "#1E7B46", fontSize: 11, fontWeight: 600, marginTop: 2 }}>Descuento {dto}%: −{eur(bruto - neto)}</div>}
+                </>
+              )}
+            </td>
+            <td style={{ textAlign: "right", padding: "6px 8px", whiteSpace: "nowrap", verticalAlign: "top" }}>
+              {l.ocultarImporte ? "" : dto > 0 ? (
+                <>
+                  <div style={{ textDecoration: "line-through", color: "#888", fontSize: 11 }}>{eur(bruto)}</div>
+                  <div style={{ fontWeight: 700 }}>{eur(neto)}</div>
+                </>
+              ) : eur(neto)}
+            </td>
+          </tr>
+        );
+      })}
+      <tr style={fondo}>
+        <td colSpan={2} style={{ padding: "6px 8px 8px 18px" }}>Servicio Gestión Compartida Notificaciones Telemáticas con Seguridad Social</td>
+        <td style={{ textAlign: "right", padding: "6px 8px 8px" }}>INCLUIDO</td>
+      </tr>
+    </>
+  );
+}
+
 
 // ---------- Plantilla: Autónomo/Sociedad Fiscal y Laboral (9 páginas) ----------
 
@@ -2188,6 +2404,7 @@ function PlantillaFiscalYLaboral(props) {
 }
 
 function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpiarRecuperados, sesion }) {
+  const esAutonomo = String(modeloId || "").startsWith("autonomo");
   const [cliente, setCliente] = useState({ nombre: "", dni: "", direccion: "", cp: "", poblacion: "", email: "", telefono: "", oficina: "", fecha: todayDMY() });
   const [oficinasDisponibles, setOficinasDisponibles] = useState([]);
 
@@ -2206,6 +2423,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
   ]);
   const esGrupo = modeloId === "grupo-empresas";
   const [empresasGrupo, setEmpresasGrupo] = useState(() => empresasGrupoIniciales());
+  const [calculoNuevo, setCalculoNuevo] = useState(true);
   const [lineasDesglose, setLineasDesglose] = useState([
     { id: uid(), concepto: "Cuota de Empresa (1ª Nómina)", cantidad: 1, precioMes: 0 },
     { id: uid(), concepto: "Precio por Nómina", cantidad: 1, precioMes: 0 },
@@ -2224,9 +2442,10 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
     if (d.servExtra3) setServExtra3(d.servExtra3);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.lineasDesglose) setLineasDesglose(d.lineasDesglose);
+    setCalculoNuevo(d.calculoLaboral === 2 && (!d.empresasGrupo || d.calculoGrupo === 2));
     if (d.empresasGrupo) setEmpresasGrupo(d.empresasGrupo);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
-    if (d.prestOcultas) setOcultas(d.prestOcultas);
+    if (d.prestOcultas) setOcultas(migrarOcultas(d.prestOcultas));
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -2236,8 +2455,19 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
   const setK = (k, v) => setContrato((c) => ({ ...c, [k]: v }));
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
-    const sumaLineas = (arr) => arr.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
-  const total = (esGrupo ? sumaGrupo(empresasGrupo, "mensual") : sumaLineas(lineasExtra)) + sumaLineas(lineasDesglose);
+  const sumaLineas = (arr) => arr.reduce((s, l) => s + (l.ocultarImporte ? 0 : importeLinea(l)), 0);
+  const ahorroDesglose = lineasDesglose.reduce((s, l) => s + (l.ocultarImporte ? 0 : brutoLinea(l) - importeLinea(l)), 0);
+  const totalDesglose = sumaLineas(lineasDesglose);
+  const modoNuevo = !esGrupo && calculoNuevo;
+  const usaDesglose = modoNuevo && lineasExtra.length > 0 && lineasDesglose.length > 0;
+  const importeExtra = (l, i) => (i === 0 && usaDesglose ? totalDesglose : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0));
+  const grupoNuevo = esGrupo && calculoNuevo;
+  const ahorroGrupo = grupoNuevo ? empresasGrupo.reduce((s, e) => s + ahorroEmp(e, "mensual"), 0) : 0;
+  const total = esGrupo
+    ? (grupoNuevo ? sumaGrupoN(empresasGrupo, "mensual") : sumaGrupo(empresasGrupo, "mensual") + totalDesglose)
+    : modoNuevo
+      ? lineasExtra.reduce((s, l, i) => s + (l.ocultarImporte && !(i === 0 && usaDesglose) ? 0 : importeExtra(l, i)), 0) + (lineasExtra.length === 0 ? totalDesglose : 0)
+      : sumaLineas(lineasExtra) + totalDesglose;
   const TOTAL_PAGINAS = 8;
   const fecha = cliente.fecha;
 
@@ -2252,7 +2482,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
           <button
             onClick={async () => {
               const resumen = { modelo: label, modeloId, nombre: cliente.nombre || "Cliente sin nombre", empresa: contrato.representacion, cif: contrato.cif, total, oficina: cliente.oficina, creadoPor: sesion?.nombre_usuario, token: sesion?.token, email: cliente.email, telefono: cliente.telefono };
-                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor, empresasGrupo: esGrupo ? empresasGrupo : undefined };
+                            const datosCompletos = { cliente, contrato, servExtra2, servExtra3, lineasExtra, lineasDesglose, mostrarTotal, prestOcultas: ocultas, nombreFirmante, deudor, empresasGrupo: esGrupo ? empresasGrupo : undefined, calculoLaboral: calculoNuevo ? 2 : 1, calculoGrupo: esGrupo && calculoNuevo ? 2 : undefined };
               guardarRegistro(resumen);
               const ok = await enviarPresupuestoAN8N({ ...resumen, datosCompletos });
               if (ok) {
@@ -2330,19 +2560,30 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
 
                     <div style={cardStyle}>
             <div style={sectionTitleStyle}>Honorarios — Servicios Presupuestados</div>
-            {esGrupo && <GrupoEditor empresas={empresasGrupo} setEmpresas={setEmpresasGrupo} />}
-            {!esGrupo && lineasExtra.map((l) => (
+            {esGrupo && <GrupoEditor empresas={empresasGrupo} setEmpresas={setEmpresasGrupo} nuevo={grupoNuevo} />}
+            {!calculoNuevo && (
+              <div style={{ fontSize: 11.5, color: "#8a4b00", backgroundColor: "#FFF4E0", borderRadius: 6, padding: "6px 10px", marginTop: 8 }}>
+                Presupuesto anterior al cambio del desglose: se mantiene su cálculo original (la línea laboral y el desglose suman por separado).
+              </div>
+            )}
+            {!esGrupo && lineasExtra.map((l, i) => (
               <div key={l.id} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, paddingBottom: 10, borderBottom: `1px dashed ${HAIR}` }}>
                 <input style={{ ...inputStyle }} placeholder="Concepto" value={l.concepto}
                   onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, concepto: e.target.value } : x)))} />
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  {i === 0 && usaDesglose ? (
+                    <span style={{ fontSize: 11.5, color: MUTE }}>Importe = total del desglose (más abajo)</span>
+                  ) : (
+                  <>
                   <input style={{ ...inputStyle, width: 65 }} type="number" placeholder="Cant." value={l.cantidad}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, cantidad: e.target.value } : x)))} />
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
                   <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
+                  </>
+                  )}
                                     <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                    {l.ocultarImporte ? "—" : eur(importeExtra(l, i))}
                   </span>
                   <button onClick={() => setLineasExtra((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
@@ -2370,6 +2611,8 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
             </button>
             )}
 
+            {!grupoNuevo && (
+            <>
             <div style={{ ...sectionTitleStyle, marginTop: 20 }}>Desglose Tarifa Servicio Laboral</div>
             {lineasDesglose.map((l) => (
               <div key={l.id} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10, paddingBottom: 10, borderBottom: `1px dashed ${HAIR}` }}>
@@ -2379,10 +2622,17 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
                   <input style={{ ...inputStyle, width: 65 }} type="number" placeholder="Cant." value={l.cantidad}
                     onChange={(e) => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, cantidad: e.target.value } : x)))} />
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
-                  <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
+                  <input style={{ ...inputStyle, width: 75 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                  {calculoNuevo && (
+                  <>
+                  <input style={{ ...inputStyle, width: 52, textAlign: "right" }} type="text" inputMode="decimal" title="Descuento %" placeholder="Dto." value={l.dto || ""}
+                    onChange={(e) => setLineasDesglose((prev) => prev.map((x) => (x.id === l.id ? { ...x, dto: e.target.value } : x)))} />
+                  <span style={{ fontSize: 12, color: MUTE }}>%</span>
+                  </>
+                  )}
+                      <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur(importeLinea(l))}
                   </span>
                   <button onClick={() => setLineasDesglose((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
@@ -2407,6 +2657,8 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
             <button onClick={() => setLineasDesglose((prev) => [...prev, { id: uid(), concepto: "", cantidad: 1, precioMes: 0 }])} style={{ ...btn("#fff", NAVY, HAIR), marginTop: 10 }}>
               <Plus size={14} /> Añadir línea al desglose
             </button>
+            </>
+            )}
 
           {mostrarTotal ? (
               <div style={{ borderTop: `1px dashed ${HAIR}`, marginTop: 14, paddingTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -2428,17 +2680,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
           <div style={cardStyle}>
             <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
             {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
-            {registro.map((t) => {
-              const oculto = ocultas.includes(t);
-              return (
-                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
-                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
-                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
-                    {oculto ? "Restaurar" : "Quitar"}
-                  </button>
-                </div>
-              );
-            })}
+            <ListaPrestaciones registro={registro} ocultas={ocultas} setOcultas={setOcultas} />
           </div>
 
           <div style={cardStyle}>
@@ -2558,14 +2800,32 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
               <Li>Supervisión de los procesos y trámites fiscales de la empresa.</Li>
               <Li>Estudio de las consecuencias para la empresa de cambios en la normativa fiscal vigente e información sobre las novedades tributarias.</Li>
               <Li>Vigilancia en el cumplimiento de las obligaciones fiscales en tiempo y forma.</Li>
-              <Li>Elaboración y presentación de las declaraciones tributarias (Impuesto sobre el Valor Añadido (trimestral y resumen anual), Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual), Delcaraciones recapitulativas de Operaciones Intracomunitarias, Declaración Anual de Operaciones con terceros, Elaboración del cáclculo del Impuesto sobre Sociedades y pagos fraccionados, Preparación y presentación de dicho impuesto en formato oficial).</Li>
-              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas ó Registros de IVA.</Li>
-              <Li>Reunión anual para la planificación del cierre definitivo contable y discal de la sociedad.</Li>
+              <Li>Elaboración y presentación de las siguientes declaraciones tributarias, según proceda:
+                <ul style={{ paddingLeft: 18 }}>
+                  <Li>Impuesto sobre el Valor Añadido (trimestral y resumen anual).</Li>
+                  <Li>Retenciones IRPF a profesionales, por arrendamiento de inmuebles y/o rendimientos de capital mobiliario (trimestral y resumen anual).</Li>
+                  <Li>Declaraciones recapitulativas de Operaciones Intracomunitarias.</Li>
+                  <Li>Declaración anual de Operaciones con Terceros.</Li>
+                  {esAutonomo ? (
+                    <>
+                      <Li>Cálculo y presentación de los pagos fraccionados del IRPF (trimestral).</Li>
+                      <Li>Elaboración y presentación de la Declaración Anual de la Renta (IRPF) del titular de la actividad.</Li>
+                    </>
+                  ) : (
+                    <>
+                      <Li>Elaboración del cálculo del Impuesto sobre Sociedades y pagos fraccionados.</Li>
+                      <Li>Preparación y presentación de dicho Impuesto en el formato oficial.</Li>
+                    </>
+                  )}
+                </ul>
+              </Li>
+              <Li>Elaboración de los Libros Registro de Facturas Emitidas y Recibidas o Registros de IVA.</Li>
+              <Li>{esAutonomo ? "Reunión anual para la planificación del cierre definitivo contable y fiscal del ejercicio." : "Reunión anual para la planificación del cierre definitivo contable y fiscal de la sociedad."}</Li>
               <Li>Gestión compartida del servicio de Notificaciones Telemáticas de A.E.A.T.</Li>
-              <Li>Gestión y tramitación de aplazamientos tributarios hasta 50.000€.</Li>
-              <Li>Atención por escrito a los requerimientos tributarios recibidos por la sociedad.</Li>
-              <Li>Asesoramiento frente a inspecciones fiscales y consultas fiscales.</Li>
-              <Li>Consultas fiscales</Li>
+              <Li>Gestión y tramitación de aplazamientos tributarios hasta 50.000 €.</Li>
+              <Li>{esAutonomo ? "Atención por escrito a los requerimientos tributarios recibidos por el cliente." : "Atención por escrito a los requerimientos tributarios recibidos por la sociedad."}</Li>
+              <Li>Asesoramiento frente a inspecciones fiscales.</Li>
+              <Li>Consultas fiscales.</Li>
               <Li>Verificación de cumplimiento de las obligaciones de documentación establecida para precios de transferencia en operaciones vinculadas.</Li>
             </ul>
             <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 6 }}>Servicio Contable</div>
@@ -2573,7 +2833,7 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
               <Li>Análisis de la documentación recibida y realización de los correspondientes asientos contables procediendo a su grabación.</Li>
               <Li>Diseño de un plan contable adaptado a la actividad de su empresa.</Li>
               <Li>Obtención y emisión trimestral de los Estados Financieros (Balances de Situación, Sumas y Saldos, Cuenta de Pérdidas y Ganancias y Análisis e informe de Ingresos y Gastos) de manera trimestral.</Li>
-              <Li>Diseño,control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones.</Li>
+              <Li>Diseño, control y seguimiento de las fichas de inmovilizado por cada elemento, estableciendo un plan de amortizaciones.</Li>
               <Li>Ajuste, si procede, de la contabilidad al "criterio de caja" en materia de IVA.</Li>
               <Li>Ajuste de la contabilidad a los criterios y normativa fiscal.</Li>
               <Li>Revisión de las conciliaciones bancarias.</Li>
@@ -2593,27 +2853,38 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
             <div style={{ fontSize: 17, color: NAVY, fontWeight: 600, marginBottom: 14 }}>Propuesta</div>
             <div style={{ fontSize: 15, color: RED, fontWeight: 600, marginBottom: 14 }}>Honorarios</div>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, marginBottom: 8 }}>Servicios Presupuestados:</div>
-            {esGrupo ? <HonorariosGrupo empresas={empresasGrupo} mostrarTotal={mostrarTotal} total={total} /> : (
+            {esGrupo ? <HonorariosGrupo empresas={empresasGrupo} mostrarTotal={mostrarTotal} total={total} nuevo={grupoNuevo} ahorroTotal={ahorroGrupo} /> : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead><tr><th></th><th style={{ textAlign: "right", fontWeight: 600, paddingBottom: 6, paddingRight: 14 }}>CANT. x CUOTA</th><th style={{ textAlign: "right", fontWeight: 600, paddingBottom: 6 }}>IMPORTE</th></tr></thead>
               <tbody>
                 {lineasExtra.map((l, i) => (
-                  <tr key={l.id} style={i === 0 ? { borderTop: `1px solid ${NAVY}` } : undefined}>
+                  <React.Fragment key={l.id}>
+                  <tr style={i === 0 ? { borderTop: `1px solid ${NAVY}` } : undefined}>
                       <td style={{ padding: "8px 0" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
-                    <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
-                    <td style={{ textAlign: "right" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                    <td style={{ textAlign: "right", paddingRight: 14, whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte || (i === 0 && usaDesglose) ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
+                    <td style={{ textAlign: "right", fontWeight: i === 0 && usaDesglose ? 700 : 400 }}>{l.ocultarImporte ? "" : eur(importeExtra(l, i))}</td>
                   </tr>
+                  {i === 0 && modoNuevo && <FilasDesglose lineas={lineasDesglose} />}
+                  </React.Fragment>
                 ))}
+                {lineasExtra.length === 0 && modoNuevo && <FilasDesglose lineas={lineasDesglose} />}
                 {mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
                     <td colSpan={2} style={{ padding: "10px 0", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{eur(total)}</td>
                   </tr>
                 )}
+                {mostrarTotal && modoNuevo && ahorroDesglose > 0 && (
+                  <tr>
+                    <td colSpan={3} style={{ textAlign: "right", padding: "2px 0 0", fontSize: 11.5, color: "#1E7B46", fontWeight: 700 }}>Ahorro por descuentos aplicados: {eur(ahorroDesglose)}</td>
+                  </tr>
+                )}
                 </tbody>
             </table>
             )}
 
+            {!calculoNuevo && (
+            <>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, marginTop: 18, marginBottom: 8 }}>Desglose Tarifa Servicio Laboral:</div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <tbody>
@@ -2630,6 +2901,8 @@ function PlantillaFiscalYLaboralInner({ label, modeloId, datosRecuperados, limpi
                 </tr>
               </tbody>
             </table>
+            </>
+            )}
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: `1px solid ${NAVY}`, marginTop: 16, fontSize: 11 }}>
               <div style={{ padding: 10, borderRight: `1px solid ${NAVY}`, minHeight: 160 }}>
@@ -2835,7 +3108,7 @@ function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limp
     if (d.servExtra) setServExtra(d.servExtra);
     if (d.lineasExtra) setLineasExtra(d.lineasExtra);
     if (d.mostrarTotal !== undefined) setMostrarTotal(d.mostrarTotal);
-    if (d.prestOcultas) setOcultas(d.prestOcultas);
+    if (d.prestOcultas) setOcultas(migrarOcultas(d.prestOcultas));
     if (d.nombreFirmante !== undefined) setNombreFirmante(d.nombreFirmante);
     if (d.deudor) setDeudor(d.deudor);
     limpiarRecuperados();
@@ -2845,7 +3118,8 @@ function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limp
   const setK = (k, v) => setContrato((c) => ({ ...c, [k]: v }));
   const setD = (k, v) => setDeudor((d) => ({ ...d, [k]: v }));
 
-    const total = lineasExtra.reduce((s, l) => s + (l.ocultarImporte ? 0 : (Number(l.cantidad) || 0) * (Number(l.precioMes) || 0)), 0);
+    const total = lineasExtra.reduce((s, l) => s + (l.ocultarImporte ? 0 : importeLinea(l)), 0);
+  const ahorroSL = lineasExtra.reduce((s, l) => s + (l.ocultarImporte ? 0 : brutoLinea(l) - importeLinea(l)), 0);
   const TOTAL_PAGINAS = 9;
   const fecha = cliente.fecha;
 
@@ -2946,10 +3220,13 @@ function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limp
                   <input style={{ ...inputStyle, width: 65 }} type="number" placeholder="Cant." value={l.cantidad}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, cantidad: e.target.value } : x)))} />
                   <span style={{ fontSize: 12, color: MUTE }}>x</span>
-                  <input style={{ ...inputStyle, width: 90 }} type="number" placeholder="€/mes" value={l.precioMes}
+                  <input style={{ ...inputStyle, width: 75 }} type="number" placeholder="€/mes" value={l.precioMes}
                     onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, precioMes: e.target.value } : x)))} />
-                    <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
-                    {l.ocultarImporte ? "—" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}
+                  <input style={{ ...inputStyle, width: 52, textAlign: "right" }} type="text" inputMode="decimal" title="Descuento %" placeholder="Dto." value={l.dto || ""}
+                    onChange={(e) => setLineasExtra((prev) => prev.map((x) => (x.id === l.id ? { ...x, dto: e.target.value } : x)))} />
+                  <span style={{ fontSize: 12, color: MUTE }}>%</span>
+                  <span style={{ fontSize: 12, color: MUTE, flex: 1, textAlign: "right" }}>
+                    {l.ocultarImporte ? "—" : eur(importeLinea(l))}
                   </span>
                   <button onClick={() => setLineasExtra((prev) => prev.filter((x) => x.id !== l.id))} style={{ background: "none", border: "none", color: "#C0362C", cursor: "pointer" }}>
                     <Trash2 size={15} />
@@ -2994,17 +3271,7 @@ function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limp
           <div style={cardStyle}>
             <div style={sectionTitleStyle}>Prestaciones incluidas (puntos del servicio)</div>
             {registro.length === 0 && <div style={{ fontSize: 12, color: MUTE }}>Cargando...</div>}
-            {registro.map((t) => {
-              const oculto = ocultas.includes(t);
-              return (
-                <div key={t} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", borderBottom: `1px dashed ${HAIR}` }}>
-                  <div style={{ flex: 1, fontSize: 12, lineHeight: 1.4, color: oculto ? MUTE : NAVY, textDecoration: oculto ? "line-through" : "none" }}>{t}</div>
-                  <button onClick={() => setOcultas((prev) => (oculto ? prev.filter((x) => x !== t) : [...prev, t]))} style={{ background: "none", border: "none", cursor: "pointer", color: oculto ? STEEL : "#C0362C", fontSize: 11, whiteSpace: "nowrap" }}>
-                    {oculto ? "Restaurar" : "Quitar"}
-                  </button>
-                </div>
-              );
-            })}
+            <ListaPrestaciones registro={registro} ocultas={ocultas} setOcultas={setOcultas} />
           </div>
 
           <div style={cardStyle}>
@@ -3114,17 +3381,35 @@ function PlantillaSociedadLaboralInner({ label, modeloId, datosRecuperados, limp
             <div style={{ fontSize: 11.5, fontWeight: 700, color: RED, marginTop: 18, marginBottom: 8 }}>Desglose Tarifa Servicio Laboral:</div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <tbody>
-                {lineasExtra.map((l, i) => (
+                {lineasExtra.map((l, i) => {
+                  const dto = Number(l.dto) || 0;
+                  return (
                   <tr key={l.id} style={{ backgroundColor: "#F1F4F8", ...(i === 0 ? { borderTop: `1px solid ${NAVY}` } : {}) }}>
-                    <td style={{ padding: "6px 6px" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
-                    <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555" }}>{l.ocultarImporte ? "" : `${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}</td>
-                    <td style={{ textAlign: "right", padding: "6px 6px" }}>{l.ocultarImporte ? "" : eur((Number(l.cantidad) || 0) * (Number(l.precioMes) || 0))}</td>
+                    <td style={{ padding: "6px 6px", verticalAlign: "top" }}>{l.ocultarConcepto ? "" : (l.concepto || "Nuevo concepto")}</td>
+                    <td style={{ textAlign: "right", padding: "6px 14px 6px 6px", whiteSpace: "nowrap", color: "#555", verticalAlign: "top" }}>{l.ocultarImporte ? "" : (
+                      <>
+                        {`${Number(l.cantidad) || 0} x ${eur(Number(l.precioMes) || 0)}`}
+                        {dto > 0 && <div style={{ color: "#1E7B46", fontSize: 11, fontWeight: 600, marginTop: 2 }}>Descuento {dto}%: −{eur(brutoLinea(l) - importeLinea(l))}</div>}
+                      </>
+                    )}</td>
+                    <td style={{ textAlign: "right", padding: "6px 6px", verticalAlign: "top" }}>{l.ocultarImporte ? "" : dto > 0 ? (
+                      <>
+                        <div style={{ textDecoration: "line-through", color: "#888", fontSize: 11 }}>{eur(brutoLinea(l))}</div>
+                        <div style={{ fontWeight: 700 }}>{eur(importeLinea(l))}</div>
+                      </>
+                    ) : eur(importeLinea(l))}</td>
                   </tr>
-                ))}
+                  );
+                })}
                 {mostrarTotal && (
                   <tr style={{ borderTop: `1.5px solid ${NAVY}` }}>
                     <td colSpan={2} style={{ padding: "8px 6px", fontWeight: 700 }}>TOTAL</td>
                     <td style={{ textAlign: "right", padding: "8px 6px", fontWeight: 700 }}>{eur(total)}</td>
+                  </tr>
+                )}
+                {mostrarTotal && ahorroSL > 0 && (
+                  <tr>
+                    <td colSpan={3} style={{ textAlign: "right", padding: "2px 6px 0", fontSize: 11.5, color: "#1E7B46", fontWeight: 700 }}>Ahorro por descuentos aplicados: {eur(ahorroSL)}</td>
                   </tr>
                 )}
               </tbody>
